@@ -18,6 +18,10 @@ class OtherSourceClient:
         logger.warning("OtherSourceClient 仍是骨架实现，尚未接入真实节点列表接口")
         return None
 
+    async def fetch_node_online_map(self) -> Optional[Dict[str, Any]]:
+        logger.warning("OtherSourceClient 尚未实现 fetch_node_online_map")
+        return None
+
     async def fetch_node_detail(self, node_id: int) -> Optional[Dict[str, Any]]:
         logger.warning("OtherSourceClient 仍是骨架实现，尚未接入真实节点详情接口: %s", node_id)
         return None

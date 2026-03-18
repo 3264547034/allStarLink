@@ -4,6 +4,7 @@
 """
 
 from .batch_manager import BatchManager
+from .geo_enricher import GeoEnricher
 from .rate_limiter import RateLimiter
 
-__all__ = ["BatchManager", "RateLimiter"]
+__all__ = ["BatchManager", "RateLimiter", "GeoEnricher"]

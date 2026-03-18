@@ -1,9 +1,15 @@
 {
   "permissions": {
     "allow": [
-      "Bash(tree:*)"
+      "Bash(npm run dev)",
+      "Edit"
     ],
     "deny": [],
     "ask": []
+  },
+  "codemossProviderId": "fa80d4f0-22dc-4dc0-9f4d-74f767d8440c",
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false
   }
 }

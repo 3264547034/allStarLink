@@ -64,12 +64,16 @@ class TestSourceFactory(unittest.TestCase):
             "ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS"),
             "ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS"),
             "ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS"),
+            "ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED": os.environ.get("ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED"),
+            "ALLSTARLINK_NODE_ONLINE_COUNT_MODE": os.environ.get("ALLSTARLINK_NODE_ONLINE_COUNT_MODE"),
         }
         os.environ["ALLSTARLINK_ENABLED"] = "true"
         os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED"] = "false"
         os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS"] = "120"
         os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS"] = "15"
         os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS"] = "9"
+        os.environ["ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED"] = "true"
+        os.environ["ALLSTARLINK_NODE_ONLINE_COUNT_MODE"] = "continuous"
         try:
             settings = Settings.load()
             self.assertTrue(settings.allstarlink.enabled)
@@ -77,6 +81,8 @@ class TestSourceFactory(unittest.TestCase):
             self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.interval_seconds, 120)
             self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.timeout_seconds, 15.0)
             self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.cooldown_seconds, 9.0)
+            self.assertTrue(settings.allstarlink.tasks.node_online_count.enabled)
+            self.assertEqual(settings.allstarlink.tasks.node_online_count.mode, "continuous")
         finally:
             for key, value in originals.items():
                 if value is None:

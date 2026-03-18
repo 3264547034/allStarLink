@@ -14,6 +14,9 @@ class SourceClient(Protocol):
     async def fetch_node_list(self) -> Optional[Any]:
         """获取节点列表原始响应。"""
 
+    async def fetch_node_online_map(self) -> Optional[Any]:
+        """获取在线节点地图原始响应。"""
+
     async def fetch_node_detail(self, node_id: int) -> Optional[Any]:
         """获取节点详情原始响应。"""
 

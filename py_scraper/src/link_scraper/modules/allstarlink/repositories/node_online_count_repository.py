@@ -1,0 +1,33 @@
+"""`node_online_count` 任务的数据访问实现。"""
+
+from ..models.domain import NodeOnlineCountSnapshot
+
+
+class NodeOnlineCountRepository:
+    """负责在线节点数任务的 Redis 幂等标记和 MySQL 写入。"""
+
+    def __init__(self, redis_client, mysql_manager) -> None:
+        self.redis_client = redis_client
+        self.mysql_manager = mysql_manager
+        self.last_scanned_hour_key = "asl_node_online_count_key"
+
+    async def get_last_scanned_hour(self) -> str | None:
+        value = await self.redis_client.get(self.last_scanned_hour_key)
+        if value is None:
+            return None
+        return str(value)
+
+    async def save_last_scanned_hour(self, hour_key: str) -> None:
+        await self.redis_client.set(self.last_scanned_hour_key, hour_key)
+
+    async def insert_snapshot(self, snapshot: NodeOnlineCountSnapshot) -> None:
+        await self.mysql_manager.execute_statement(
+            """
+            INSERT INTO ods_asl_node_online_count (`count`, `timestamp`)
+            VALUES (:count, :timestamp)
+            """,
+            {
+                "count": snapshot.count,
+                "timestamp": snapshot.timestamp,
+            },
+        )

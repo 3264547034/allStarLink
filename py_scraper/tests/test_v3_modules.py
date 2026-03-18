@@ -4,6 +4,7 @@ V3 module registration tests.
 
 import asyncio
 import unittest
+from datetime import datetime
 
 from src.link_scraper.app.context import AppContext
 from src.link_scraper.app.contracts import ScheduleSpec
@@ -15,9 +16,13 @@ from src.link_scraper.modules.allstarlink.module import AllStarLinkModule
 from src.link_scraper.modules.allstarlink.services.node_list_snapshot_service import (
     NodeListSnapshotService,
 )
+from src.link_scraper.modules.allstarlink.services.node_online_count_service import (
+    NodeOnlineCountService,
+)
 from src.link_scraper.modules.other_source.tasks.source_probe.service import (
     OtherSourceProbeService,
 )
+from src.link_scraper.utils.geo_enricher import GeoEnricher
 
 
 class FakePriorityQueue:
@@ -45,6 +50,9 @@ class FakeRedisClient(FakeClosable):
     async def set(self, key, value):
         self.values[key] = value
 
+    async def get(self, key):
+        return self.values.get(key)
+
 
 class FakeMySQLManager(FakeClosable):
     def __init__(self) -> None:
@@ -63,6 +71,12 @@ class FakeSourceClient:
     async def fetch_node_list(self):
         return {"data": [["/stats/2105", "", "", "", "", "3"], ["/stats/1001", "", "", "", "", "0"]]}
 
+    async def fetch_node_online_map(self):
+        return "node\tcallsign\tlat\tlon\n2105\tKJ7OMO\t40.5545\t-74.4601\n1001\tREMOTE\t43.6532\t-79.3832\n"
+
+    async def fetch_online_count(self):
+        return {"rows": 12805, "genTime": "09:22:37 2026-03-18"}
+
     async def close(self):
         return None
 
@@ -71,6 +85,9 @@ class FakeOtherSourceClient:
     async def fetch_node_list(self):
         return {"ok": True}
 
+    async def fetch_node_online_map(self):
+        return None
+
     async def close(self):
         return None
 
@@ -78,9 +95,50 @@ class FakeOtherSourceClient:
 class FakeSourceMapper:
     def map_node_list(self, payload):
         return [
-            {"node_id": 2105, "link_count": 3},
-            {"node_id": 1001, "link_count": 0},
+            {
+                "node_id": 2105,
+                "callsign": "KJ7OMO",
+                "frequency": "447.000",
+                "tone": "114.8",
+                "location": "West Walworth, NY",
+                "country": "United States",
+                "site_name": "Hamshack",
+                "affiliation": "Drumlins",
+                "connections": 3,
+                "link_count": 3,
+                "latitude": None,
+                "longitude": None,
+            },
+            {
+                "node_id": 1001,
+                "callsign": "REMOTE",
+                "frequency": "",
+                "tone": "",
+                "location": "Toronto, ON",
+                "country": "Canada",
+                "site_name": "Ballantrae",
+                "affiliation": "",
+                "connections": 0,
+                "link_count": 0,
+                "latitude": None,
+                "longitude": None,
+            },
         ]
+
+    def map_node_online_map(self, payload):
+        return {
+            2105: {"latitude": 40.5545, "longitude": -74.4601},
+            1001: {"latitude": 43.6532, "longitude": -79.3832},
+        }
+
+    def attach_online_map(self, nodes, node_map):
+        for node in nodes:
+            geo = node_map.get(node["node_id"])
+            if not geo:
+                continue
+            node["latitude"] = geo["latitude"]
+            node["longitude"] = geo["longitude"]
+        return nodes
 
 
 class FakeIntervalJob:
@@ -166,15 +224,18 @@ class TestV3Modules(unittest.TestCase):
 
         jobs = module.build_jobs(self.build_context())
 
-        self.assertEqual(len(jobs), 2)
+        self.assertEqual(len(jobs), 3)
         self.assertEqual(jobs[0].name, "allstarlink.node_topology")
         self.assertEqual(jobs[1].name, "allstarlink.node_list_snapshot")
+        self.assertEqual(jobs[2].name, "allstarlink.node_online_count")
         self.assertEqual(jobs[0].schedule_spec.mode, "continuous")
         self.assertEqual(jobs[1].schedule_spec.mode, "interval")
+        self.assertEqual(jobs[2].schedule_spec.mode, "continuous")
 
     def test_allstarlink_module_respects_task_enabled_flags(self) -> None:
         context = self.build_context()
         context.settings.allstarlink.tasks.node_list_snapshot.enabled = False
+        context.settings.allstarlink.tasks.node_online_count.enabled = False
 
         jobs = AllStarLinkModule().build_jobs(context)
 
@@ -196,7 +257,7 @@ class TestV3Modules(unittest.TestCase):
         registry.register_module(AllStarLinkModule(), self.build_context())
 
         self.assertEqual(len(registry.modules), 1)
-        self.assertEqual(len(registry.jobs), 2)
+        self.assertEqual(len(registry.jobs), 3)
 
     def test_bootstrap_loads_other_source_module(self) -> None:
         settings = Settings.load()
@@ -214,6 +275,12 @@ class TestNodeListSnapshotService(unittest.IsolatedAsyncioTestCase):
         service = NodeListSnapshotService(context)
         service.source_components.client = FakeSourceClient()
         service.source_components.mapper = FakeSourceMapper()
+        service.geo_enricher = GeoEnricher(
+            resolver=lambda coords: [
+                {"cc": "US", "name": "New York"},
+                {"cc": "CA", "name": "Toronto"},
+            ]
+        )
 
         snapshot = await service.capture_snapshot()
 
@@ -221,7 +288,45 @@ class TestNodeListSnapshotService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot.node_count, 2)
         self.assertEqual(snapshot.connected_node_count, 1)
         self.assertIn("allstarlink:node_list_snapshot:last_summary", context.redis_client.values)
+        self.assertEqual(len(context.relational_storage_manager.snapshots), 4)
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["batch_no"], "202603140001")
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["callsign"], "KJ7OMO")
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["frequency"], "447.000")
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["tone"], "114.8")
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["latitude"], 40.5545)
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["longitude"], -74.4601)
+        self.assertEqual(context.relational_storage_manager.snapshots[2]["country"], "US")
+        self.assertEqual(context.relational_storage_manager.snapshots[2]["continent"], "NA")
+        self.assertEqual(context.relational_storage_manager.snapshots[2]["city"], "New York")
+        await service.close()
+
+
+class TestNodeOnlineCountService(unittest.IsolatedAsyncioTestCase):
+    async def test_scan_current_hour_if_needed_writes_mysql_and_redis(self) -> None:
+        context = TestV3Modules().build_context()
+        service = NodeOnlineCountService(context)
+        service.source_components.client = FakeSourceClient()
+
+        scanned = await service.scan_current_hour_if_needed()
+
+        self.assertTrue(scanned)
+        self.assertEqual(len(context.relational_storage_manager.snapshots), 1)
+        self.assertEqual(context.relational_storage_manager.snapshots[0]["count"], 12805)
+        self.assertIn("asl_node_online_count_key", context.redis_client.values)
+
+        await service.close()
+
+    async def test_scan_current_hour_if_needed_skips_when_same_hour_already_done(self) -> None:
+        context = TestV3Modules().build_context()
+        context.redis_client.values["asl_node_online_count_key"] = datetime.now().strftime("%Y%m%d%H")
+        service = NodeOnlineCountService(context)
+        service.source_components.client = FakeSourceClient()
+
+        scanned = await service.scan_current_hour_if_needed()
+
+        self.assertFalse(scanned)
         self.assertEqual(len(context.relational_storage_manager.snapshots), 0)
+
         await service.close()
 
 

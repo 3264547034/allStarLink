@@ -80,8 +80,30 @@ class TestAllStarLinkMapper(unittest.TestCase):
         mapper = AllStarLinkMapper()
         payload = {
             "data": [
-                ['<a href="/stats/2105">2105</a>', "ignored", 5],
-                ["1001 something", "ignored", "2"],
+                [
+                    '<a href="/stats/2105">2105</a>',
+                    "ignored",
+                    "KJ7OMO",
+                    "447.000",
+                    "114.8",
+                    "West Walworth, NY",
+                    "United States",
+                    "Hamshack",
+                    "Drumlins",
+                    5,
+                ],
+                [
+                    "1001 something",
+                    "ignored",
+                    "REMOTE",
+                    "HUB",
+                    "",
+                    "Toronto, ON",
+                    "Canada",
+                    "Ballantrae",
+                    "",
+                    "2",
+                ],
                 ["bad-row", "ignored", "x"],
             ]
         }
@@ -91,8 +113,34 @@ class TestAllStarLinkMapper(unittest.TestCase):
         self.assertEqual(
             result,
             [
-                {"node_id": 2105, "link_count": 5},
-                {"node_id": 1001, "link_count": 2},
+                {
+                    "node_id": 2105,
+                    "callsign": "KJ7OMO",
+                    "frequency": "447.000",
+                    "tone": "114.8",
+                    "location": "West Walworth, NY",
+                    "country": "United States",
+                    "site_name": "Hamshack",
+                    "affiliation": "Drumlins",
+                    "connections": 5,
+                    "link_count": 5,
+                    "latitude": None,
+                    "longitude": None,
+                },
+                {
+                    "node_id": 1001,
+                    "callsign": "REMOTE",
+                    "frequency": "HUB",
+                    "tone": "",
+                    "location": "Toronto, ON",
+                    "country": "Canada",
+                    "site_name": "Ballantrae",
+                    "affiliation": "",
+                    "connections": 2,
+                    "link_count": 2,
+                    "latitude": None,
+                    "longitude": None,
+                },
             ],
         )
 
@@ -101,8 +149,8 @@ class TestAllStarLinkMapper(unittest.TestCase):
         payload = AslNodeOnlineListPayload.from_dict(
             {
                 "data": [
-                    ['<a href="/stats/2105">2105</a>', "ignored", 5],
-                    ["1001 something", "ignored", "2"],
+                    ['<a href="/stats/2105">2105</a>', "ignored", "KJ7OMO", "447.000", "114.8", "West Walworth, NY", "United States", "Hamshack", "Drumlins", 5],
+                    ["1001 something", "ignored", "REMOTE", "444.475+", "103.5", "Toronto, ON", "Canada", "Ballantrae", "", "2"],
                 ]
             }
         )
@@ -111,6 +159,38 @@ class TestAllStarLinkMapper(unittest.TestCase):
 
         self.assertEqual(result[0]["node_id"], 2105)
         self.assertEqual(result[1]["link_count"], 2)
+        self.assertEqual(result[0]["callsign"], "KJ7OMO")
+        self.assertEqual(result[0]["frequency"], "447.000")
+        self.assertEqual(result[0]["tone"], "114.8")
+
+    def test_map_node_online_map_parses_geo_rows(self) -> None:
+        mapper = AllStarLinkMapper()
+        payload = "node\tcallsign\tlat\tlon\n2105\tKJ7OMO\t40.5545\t-74.4601\n1001\tREMOTE\t0\t0\n"
+
+        result = mapper.map_node_online_map(payload)
+
+        self.assertEqual(
+            result,
+            {
+                2105: {"latitude": 40.5545, "longitude": -74.4601},
+            },
+        )
+
+    def test_attach_online_map_merges_lat_lon(self) -> None:
+        mapper = AllStarLinkMapper()
+        nodes = [
+            {"node_id": 2105, "latitude": None, "longitude": None},
+            {"node_id": 1001, "latitude": None, "longitude": None},
+        ]
+
+        result = mapper.attach_online_map(
+            nodes,
+            {2105: {"latitude": 40.5545, "longitude": -74.4601}},
+        )
+
+        self.assertEqual(result[0]["latitude"], 40.5545)
+        self.assertEqual(result[0]["longitude"], -74.4601)
+        self.assertIsNone(result[1]["latitude"])
 
     def test_map_node_detail_builds_canonical_bundle(self) -> None:
         mapper = AllStarLinkMapper()

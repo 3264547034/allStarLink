@@ -33,6 +33,29 @@ class AllStarLinkClient:
                 return None
             return AslNodeOnlineListPayload.from_dict(await response.json())
 
+    async def fetch_node_online_map(self) -> Optional[str]:
+        """抓取在线节点地图原始文本。"""
+        session = await self._get_session()
+        async with session.get(self.source_config.asl_node_online_map_url) as response:
+            if response.status != 200:
+                logger.error("获取在线节点地图失败，状态码: %s", response.status)
+                return None
+            return await response.text()
+
+    async def fetch_online_count(self) -> Optional[dict]:
+        """抓取当前在线节点总数接口。"""
+        session = await self._get_session()
+        async with session.get(self.source_config.asl_online_count_url) as response:
+            if response.status != 200:
+                logger.error("获取在线节点总数失败，状态码: %s", response.status)
+                return None
+
+            payload = await response.json()
+            if not isinstance(payload, dict):
+                logger.error("在线节点总数接口返回结构异常: %s", type(payload).__name__)
+                return None
+            return payload
+
     async def fetch_node_detail(self, node_id: int) -> Optional[AslNodeDetailsPayload]:
         """抓取单个节点详情，遇到限流时按共享网络配置退避重试。"""
         url = f"{self.source_config.node_details_url}/{node_id}"

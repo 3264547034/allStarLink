@@ -17,8 +17,8 @@ class AllStarLinkMapper:
     def __init__(self, parser: AllStarLinkParser | None = None) -> None:
         self.parser = parser or AllStarLinkParser()
 
-    def map_node_list(self, payload: Dict[str, Any] | AslNodeOnlineListPayload) -> List[Dict[str, int]]:
-        nodes: List[Dict[str, int]] = []
+    def map_node_list(self, payload: Dict[str, Any] | AslNodeOnlineListPayload) -> List[Dict[str, Any]]:
+        nodes: List[Dict[str, Any]] = []
         try:
             rows = payload.rows if isinstance(payload, AslNodeOnlineListPayload) else payload.get("data", [])
             for row in rows:
@@ -37,10 +37,65 @@ class AllStarLinkMapper:
                     link_count = int(last_col) if last_col and str(last_col).isdigit() else 0
                 except (ValueError, TypeError):
                     link_count = 0
-                nodes.append({"node_id": int(node_id_str), "link_count": link_count})
+                nodes.append(
+                    {
+                        "node_id": int(node_id_str),
+                        "callsign": self._safe_string(self._get_row_value(row, 2)),
+                        "frequency": self._safe_string(self._get_row_value(row, 3)),
+                        "tone": self._safe_string(self._get_row_value(row, 4)),
+                        "location": self._safe_string(self._get_row_value(row, 5)),
+                        "country": self._safe_string(self._get_row_value(row, 6)),
+                        "site_name": self._safe_string(self._get_row_value(row, 7)),
+                        "affiliation": self._safe_string(self._get_row_value(row, 8)),
+                        "connections": link_count,
+                        "link_count": link_count,
+                        "latitude": None,
+                        "longitude": None,
+                    }
+                )
         except Exception as exc:
             logger.error("解析节点列表 JSON 失败: %s", exc, exc_info=True)
         logger.info("从 DataTables JSON 中解析出 %s 个节点", len(nodes))
+        return nodes
+
+    def map_node_online_map(self, payload: str) -> Dict[int, Dict[str, float]]:
+        node_map: Dict[int, Dict[str, float]] = {}
+        try:
+            lines = payload.strip().splitlines()
+            for line in lines[1:]:
+                if not line.strip():
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 4:
+                    continue
+                try:
+                    node_id = int(parts[0].strip())
+                    latitude = float(parts[2].strip())
+                    longitude = float(parts[3].strip())
+                except ValueError:
+                    continue
+
+                if latitude == 0.0 and longitude == 0.0:
+                    continue
+                node_map[node_id] = {
+                    "latitude": latitude,
+                    "longitude": longitude,
+                }
+        except Exception as exc:
+            logger.error("解析在线节点地图失败: %s", exc, exc_info=True)
+        return node_map
+
+    def attach_online_map(
+        self,
+        nodes: List[Dict[str, Any]],
+        node_map: Dict[int, Dict[str, float]],
+    ) -> List[Dict[str, Any]]:
+        for node in nodes:
+            geo = node_map.get(node["node_id"])
+            if not geo:
+                continue
+            node["latitude"] = geo["latitude"]
+            node["longitude"] = geo["longitude"]
         return nodes
 
     def map_node_detail(
@@ -85,3 +140,15 @@ class AllStarLinkMapper:
             connections=connections,
             raw_payload=raw_payload,
         )
+
+    @staticmethod
+    def _get_row_value(row: List[Any], index: int) -> Any:
+        if index >= len(row):
+            return ""
+        return row[index]
+
+    @staticmethod
+    def _safe_string(value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value)

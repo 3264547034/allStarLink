@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from datetime import datetime, timedelta
 
 from ....app.context import AppContext
 from ..models.domain import NodeTopologyRuntimeState
@@ -58,10 +59,35 @@ class NodeTopologyJob:
             self.state.current_batch_no = self.runtime.scanner.get_current_batch_no()
             if self.state.current_batch_no:
                 self.runtime.worker.set_batch_no(self.state.current_batch_no)
-            await asyncio.sleep(1800)
+
+            # 计算到下一个整点的休眠时间
+            sleep_seconds = self._calculate_seconds_to_next_hour()
+            next_run_time = datetime.now() + timedelta(seconds=sleep_seconds)
+            logger.info(
+                "node_topology: 本轮扫描完成，将在 %s 秒后开始新一轮（下一个整点：%s）",
+                sleep_seconds,
+                next_run_time.strftime("%Y-%m-%d %H:%M:%S")
+            )
+            await asyncio.sleep(sleep_seconds)
             return
 
         await asyncio.sleep(10)
+
+    def _calculate_seconds_to_next_hour(self) -> int:
+        """计算当前时间到下一个整点小时的秒数。
+
+        如果距离下一个整点少于 3 分钟，则跳到再下一个整点，避免过于频繁的扫描。
+        """
+        now = datetime.now()
+        next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        seconds = int((next_hour - now).total_seconds())
+
+        # 如果距离下一个整点少于 3 分钟，跳到再下一个整点
+        if seconds < 180:
+            next_hour += timedelta(hours=1)
+            seconds = int((next_hour - now).total_seconds())
+
+        return seconds
 
     async def shutdown(self) -> None:
         self._running = False

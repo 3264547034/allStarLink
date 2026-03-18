@@ -47,6 +47,8 @@ class AllStarLinkSourceConfig:
 
     node_details_url: str
     node_online_list_url: str
+    asl_node_online_map_url: str
+    asl_online_count_url: str
 
 
 @dataclass
@@ -74,6 +76,7 @@ class AllStarLinkTasksConfig:
 
     node_topology: TaskScheduleConfig
     node_list_snapshot: TaskScheduleConfig
+    node_online_count: TaskScheduleConfig
 
 
 @dataclass
@@ -164,6 +167,14 @@ class Settings:
                         "ALLSTARLINK_NODE_ONLINE_LIST_URL",
                         "http://stats.allstarlink.org/api/stats/nodeList",
                     ),
+                    asl_node_online_map_url=os.getenv(
+                        "ALLSTARLINK_NODE_ONLINE_MAP_URL",
+                        "https://stats.allstarlink.org/api/stats/mapData",
+                    ),
+                    asl_online_count_url=os.getenv(
+                        "ALLSTARLINK_ONLINE_COUNT_URL",
+                        "https://www.allstarlink.org/starwars.php?total=1&1773825672828",
+                    ),
                 ),
                 tasks=AllStarLinkTasksConfig(
                     node_topology=TaskScheduleConfig(
@@ -198,6 +209,22 @@ class Settings:
                         ),
                         max_consecutive_failures=int(
                             os.getenv("ALLSTARLINK_NODE_LIST_SNAPSHOT_MAX_CONSECUTIVE_FAILURES", "3")
+                        ),
+                    ),
+                    node_online_count=TaskScheduleConfig(
+                        enabled=_read_bool_env("ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED", True),
+                        mode=os.getenv("ALLSTARLINK_NODE_ONLINE_COUNT_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=None,
+                        timeout_seconds=float(
+                            os.getenv("ALLSTARLINK_NODE_ONLINE_COUNT_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("ALLSTARLINK_NODE_ONLINE_COUNT_COOLDOWN_SECONDS", "5")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv("ALLSTARLINK_NODE_ONLINE_COUNT_MAX_CONSECUTIVE_FAILURES", "3")
                         ),
                     ),
                 ),
