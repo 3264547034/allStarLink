@@ -34,7 +34,6 @@ class AppContainer:
             password=self.settings.neo4j.password,
         )
         await graph_storage_manager.connect()
-        await graph_storage_manager.initialize()
 
         relational_storage_manager = RelationalStorageManager(
             host=self.settings.mysql.host,

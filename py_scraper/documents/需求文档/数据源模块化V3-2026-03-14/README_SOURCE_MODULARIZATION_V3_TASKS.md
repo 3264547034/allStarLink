@@ -141,3 +141,63 @@ python -m unittest discover -s tests
 结果：
 
 1. `32` 个测试通过
+
+## 13. 后续增量优化记录
+
+### 13.1 节点地理增强性能优化
+
+状态：已完成
+
+完成内容：
+
+1. `GeoEnricher` 保留 `reverse_geocoder` 方案，不切换数据源
+2. 按运行平台区分查询模式
+3. Windows 继续使用单进程 `mode=1`
+4. Linux 等非 Windows 环境使用库默认模式
+5. 地理增强改为异步调用链
+6. 新增基于 Redis 的经纬度缓存
+7. 缓存 key 使用四位小数精度的经纬度归一化
+8. 缓存内容包含 `geo_country_code / continent / city`
+9. Redis 缓存 TTL 固定为 `30` 天
+10. 批量读取使用 `MGET`
+11. 批量写入使用 `pipeline`
+
+影响：
+
+1. 首轮地理增强仍需加载 `reverse_geocoder` 数据并回填缓存
+2. 后续相同坐标的节点可直接命中 Redis，显著减少重复逆地理查询
+3. Linux 环境下批量增强性能优于原先统一 `mode=1` 的实现
+
+### 13.2 Neo4j 启动阶段约束初始化移除
+
+状态：已完成
+
+完成内容：
+
+1. 删除应用启动时对 Neo4j 约束初始化的调用
+2. 删除 `GraphStorageManager.initialize()` 中原有的约束删除与重建逻辑
+3. 保留空的 `initialize()` 以满足基础抽象接口，但不再执行 schema 变更
+
+原因：
+
+1. 原实现会在每次启动时先删除 `Node` 标签相关约束，再创建 `unique_id` 唯一约束
+2. 该行为会增加启动成本
+3. 该行为存在误删其他 `Node` 约束的风险
+4. 对多实例启动和生产环境不友好
+
+影响：
+
+1. 应用启动不再修改 Neo4j schema
+2. Neo4j 约束需由外部手工维护或单独迁移脚本维护
+
+### 13.3 当前验证结果更新
+
+测试命令：
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+结果：
+
+1. `37` 个测试通过

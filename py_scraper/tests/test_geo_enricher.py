@@ -1,5 +1,6 @@
 """地理增强工具测试。"""
 
+import asyncio
 import unittest
 
 from src.link_scraper.utils.geo_enricher import GeoEnricher
@@ -8,6 +9,7 @@ from src.link_scraper.utils.geo_enricher import GeoEnricher
 class TestGeoEnricher(unittest.TestCase):
     def test_enrich_nodes_sets_country_continent_and_city(self) -> None:
         enricher = GeoEnricher(
+            redis_client=None,
             resolver=lambda coords: [
                 {"cc": "US", "name": "New York"},
                 {"cc": "CA", "name": "Toronto"},
@@ -18,7 +20,7 @@ class TestGeoEnricher(unittest.TestCase):
             {"node_id": 2, "latitude": 43.6, "longitude": -79.3},
         ]
 
-        result = enricher.enrich_nodes(nodes)
+        result = asyncio.run(enricher.enrich_nodes(nodes))
 
         self.assertEqual(result[0]["geo_country_code"], "US")
         self.assertEqual(result[0]["continent"], "NA")

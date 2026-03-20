@@ -25,7 +25,7 @@ class NodeListSnapshotService:
             context.redis_client,
             context.relational_storage_manager,
         )
-        self.geo_enricher = GeoEnricher()
+        self.geo_enricher = GeoEnricher(context.redis_client)
 
     async def capture_snapshot(self) -> NodeListSnapshot | None:
         payload = await self.source_components.client.fetch_node_list()
@@ -43,7 +43,7 @@ class NodeListSnapshotService:
             )
             logger.info("node_list_snapshot: 开始地理增强，可增强节点数=%s", geo_candidate_count)
             try:
-                nodes = self.geo_enricher.enrich_nodes(nodes)
+                nodes = await self.geo_enricher.enrich_nodes(nodes)
             except Exception as exc:
                 logger.error("node_list_snapshot: 地理增强失败，跳过本轮地理字段更新: %s", exc, exc_info=True)
             else:

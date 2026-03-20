@@ -421,6 +421,48 @@ AREDN 中的节点，本质上是 Mesh 网络中的网络设备实例。它们�
 - `rx_rate`
   - 接收速率
 
+  1. 基础识别与硬件 (Node & Hardware)
+api_version: 接口版本，用于数据解析对齐。
+node: 节点全称。AA3E 是呼号，ROCKET-EOC-NORTH 是自定义后缀。
+node_details:
+model / hardware: 原始设备型号（这里是 Ubiquiti Rocket M2）。
+description: 备注信息（本例说明它是指向 340 度、120 度的扇形天线）。
+firmware_version: 固件版本。20260303 说明运行的是较新的开发版。
+mesh_gateway: 是否作为网格网关（将 Mesh 内部流量转发到普通互联网）。
+mesh_supernode: 是否为超级节点（通常指骨干网中转点）。
+2. 隧道与网络连接 (Connectivity)
+tunnels:
+active_tunnel_count: 3。表示有 3 个节点通过 互联网（WireGuard） 跨地域连接到它。
+interfaces: 物理网卡信息。
+eth0: 有线网口。
+wlan0: 无线网卡，IP 10.102.45.28 是该节点在 AREDN 网络内部的唯一地址。
+3. 地理位置 (Location)
+lat / lon: 用户手动输入的经纬度。
+mlat / mlon: “Measured” 经纬度，通常是由连接的 GPS 设备或地图校准生成的更精确位置。
+gridsquare: FN20gd。业余无线电专用的梅登海德网格定位码。
+4. 射频参数 (Mesh RF) —— 核心部分
+status: on。代表开启了无线电发射。
+mode: adhoc。网格网络的标准通信模式。
+chanbw: 10 (MHz)。AREDN 常用窄带宽来提高信噪比和传输距离。
+freq: 2427 (MHz)。工作的无线电频率。
+azimuth: 360。天线朝向（正北）。
+height: 30 (米)。天线架设的高度。
+antenna: 天线参数，包含 15 dBi 增益和 120度 水平波束宽度。
+5. 实时链路状态 (Link Info)
+这部分显示谁正在连接这个节点：
+链路 1 (DTD):
+hostname: aa3e-rocket-eoc-sw。
+linkType: DTD (Device To Device)。表示这两个设备通过网线直接相连（通常架在同一个塔上）。
+链路 2 (RF):
+hostname: w3afv-nanom2-1-upmer。
+linkType: RF。表示这是通过无线电波连进来的远程节点。
+signal: -75 (dBm)。信号强度，-75 属于中等稳定水平。
+noise: -92 (dBm)。底噪。信号与底噪的差值（SNR）越大，速度越快。
+6. 系统运行状态 (System Info)
+uptime: 已连续运行 9 天 12 小时。
+loads: 系统负载（1/5/15分钟平均值），0.27 表示 CPU 压力非常小。
+freememory: 剩余内存 14MB。对于这类嵌入式设备，这属于正常运行范围。
+
 ### 2.1.3 该聚合 API 的数据价值
 
 `out.json` 已足够支撑以下产物：

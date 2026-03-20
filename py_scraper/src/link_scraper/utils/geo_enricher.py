@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import json
+import platform
+from typing import Any
 
+import redis.asyncio as redis
 
-Resolver = Callable[[list[tuple[float, float]]], list[dict[str, Any]]]
 _CACHED_REVERSE_GEOCODER = None
 
 
@@ -17,45 +19,131 @@ def _default_resolver(coords: list[tuple[float, float]]) -> list[dict[str, Any]]
 
         _CACHED_REVERSE_GEOCODER = rg
 
-    # Windows 下默认多进程模式容易在子进程导入 scipy KDTree 时失败，这里固定单进程查询。
-    return _CACHED_REVERSE_GEOCODER.search(coords, mode=1)
+    if platform.system().lower() == "windows":
+        return _CACHED_REVERSE_GEOCODER.search(coords, mode=1)
+
+    return _CACHED_REVERSE_GEOCODER.search(coords)
 
 
 class GeoEnricher:
     """基于经纬度补充国家代码、大洲代码和城市名。"""
 
-    def __init__(self, resolver: Resolver | None = None) -> None:
+    GEO_CACHE_KEY_PREFIX = "geo:reverse"
+    GEO_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
+
+    def __init__(
+        self,
+        redis_client: redis.Redis | None = None,
+        resolver=None,
+    ) -> None:
+        self.redis_client = redis_client
         self.resolver = resolver or _default_resolver
 
-    def enrich_nodes(self, nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        coords: list[tuple[float, float]] = []
-        indexed_nodes: list[tuple[int, dict[str, Any]]] = []
+    async def enrich_nodes(self, nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        indexed_nodes: list[tuple[int, dict[str, Any], tuple[float, float]]] = []
 
         for index, node in enumerate(nodes):
             lat = node.get("latitude")
             lon = node.get("longitude")
             if not self._is_valid_coordinate(lat, lon):
                 continue
-            coords.append((float(lat), float(lon)))
-            indexed_nodes.append((index, node))
+            indexed_nodes.append((index, node, self._cache_key(lat, lon)))
 
-        if not coords:
+        if not indexed_nodes:
             return nodes
 
-        results = self.resolver(coords)
-        for (index, node), result in zip(indexed_nodes, results):
+        cached_results = await self._get_cached_results([cache_key for _, _, cache_key in indexed_nodes])
+
+        missing_coords: list[tuple[float, float]] = []
+        missing_items: list[tuple[int, dict[str, Any], tuple[float, float]]] = []
+
+        for index, node, cache_key in indexed_nodes:
+            cached = cached_results.get(cache_key)
+            if cached is not None:
+                nodes[index] = {
+                    **node,
+                    "geo_country_code": cached.get("geo_country_code", ""),
+                    "continent": cached.get("continent", ""),
+                    "city": cached.get("city", ""),
+                }
+                continue
+
+            missing_coords.append((float(node["latitude"]), float(node["longitude"])))
+            missing_items.append((index, node, cache_key))
+
+        if not missing_coords:
+            return nodes
+
+        resolved = self.resolver(missing_coords)
+        cache_updates: dict[tuple[float, float], dict[str, str]] = {}
+
+        for (index, node, cache_key), result in zip(missing_items, resolved):
             lat = float(node["latitude"])
             lon = float(node["longitude"])
-            country_code = self._safe_string(result.get("cc")).upper()
-            city = self._safe_string(result.get("name"))
+            enriched = {
+                "geo_country_code": self._safe_string(result.get("cc")).upper(),
+                "continent": self._continent_from_coordinates(lat, lon),
+                "city": self._safe_string(result.get("name")),
+            }
+            cache_updates[cache_key] = enriched
             nodes[index] = {
                 **node,
-                "geo_country_code": country_code,
-                "continent": self._continent_from_coordinates(lat, lon),
-                "city": city,
+                **enriched,
             }
 
+        await self._set_cached_results(cache_updates)
         return nodes
+
+    async def _get_cached_results(
+        self,
+        cache_keys: list[tuple[float, float]],
+    ) -> dict[tuple[float, float], dict[str, str]]:
+        if not self.redis_client or not cache_keys:
+            return {}
+
+        redis_keys = [self._redis_cache_key(lat, lon) for lat, lon in cache_keys]
+        values = await self.redis_client.mget(redis_keys)
+
+        result: dict[tuple[float, float], dict[str, str]] = {}
+        for cache_key, raw_value in zip(cache_keys, values):
+            if not raw_value:
+                continue
+            try:
+                payload = json.loads(raw_value)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            result[cache_key] = {
+                "geo_country_code": self._safe_string(payload.get("geo_country_code")).upper(),
+                "continent": self._safe_string(payload.get("continent")),
+                "city": self._safe_string(payload.get("city")),
+            }
+        return result
+
+    async def _set_cached_results(
+        self,
+        cache_updates: dict[tuple[float, float], dict[str, str]],
+    ) -> None:
+        if not self.redis_client or not cache_updates:
+            return
+
+        pipe = self.redis_client.pipeline()
+        for (lat, lon), payload in cache_updates.items():
+            pipe.set(
+                self._redis_cache_key(lat, lon),
+                json.dumps(payload, ensure_ascii=True),
+                ex=self.GEO_CACHE_TTL_SECONDS,
+            )
+        await pipe.execute()
+
+    @classmethod
+    def _redis_cache_key(cls, lat: float, lon: float) -> str:
+        return f"{cls.GEO_CACHE_KEY_PREFIX}:{lat:.4f}:{lon:.4f}"
+
+    @staticmethod
+    def _cache_key(lat: Any, lon: Any) -> tuple[float, float]:
+        return (round(float(lat), 4), round(float(lon), 4))
 
     @staticmethod
     def _continent_from_coordinates(lat: float, lon: float) -> str:

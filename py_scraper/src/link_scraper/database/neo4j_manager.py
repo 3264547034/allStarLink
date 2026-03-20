@@ -33,28 +33,8 @@ class GraphStorageManager(BaseDatabaseManager):
             logger.info("Neo4j 连接已关闭")
 
     async def initialize(self) -> None:
-        """初始化通用约束。"""
-
-        try:
-            async with self.driver.session() as session:
-                try:
-                    result = await session.run("SHOW CONSTRAINTS")
-                    constraints = await result.data()
-                    for constraint in constraints:
-                        if constraint.get("labelsOrTypes") == ["Node"]:
-                            constraint_name = constraint.get("name")
-                            if constraint_name:
-                                await session.run(f"DROP CONSTRAINT {constraint_name} IF EXISTS")
-                except Exception as exc:
-                    logger.warning("清理旧约束时出现警告: %s", exc)
-
-                await session.run(
-                    "CREATE CONSTRAINT node_unique_id IF NOT EXISTS FOR (n:Node) REQUIRE n.unique_id IS UNIQUE"
-                )
-                logger.info("Neo4j 约束初始化完成")
-        except Exception as exc:
-            logger.error("初始化 Neo4j 约束失败: %s", exc)
-            raise
+        """Neo4j 启动阶段不再自动初始化约束。"""
+        return None
 
     async def execute_write(self, query: str, **params: Any):
         """执行写 Cypher，返回 consume 后的 summary。"""
