@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from ..config.settings import Settings
 from ..modules.allstarlink.source import AllStarLinkClient, AllStarLinkMapper, AllStarLinkParser
-from ..modules.other_source.source import OtherSourceClient, OtherSourceMapper, OtherSourceParser
+from ..modules.aredn.source import ArednClient, ArednMapper, ArednParser
 
 
 class SourceClient(Protocol):
@@ -15,7 +15,7 @@ class SourceClient(Protocol):
         """获取节点列表原始响应。"""
 
     async def fetch_node_online_map(self) -> Optional[Any]:
-        """获取在线节点地图原始响应。"""
+        """获取节点地图原始响应。"""
 
     async def fetch_node_detail(self, node_id: int) -> Optional[Any]:
         """获取节点详情原始响应。"""
@@ -79,12 +79,12 @@ def build_source_components(source_name: str, settings: Settings) -> SourceCompo
             mapper=AllStarLinkMapper(parser),
         )
 
-    if normalized_name == "other_source":
-        parser = OtherSourceParser()
+    if normalized_name == "aredn":
+        parser = ArednParser()
         return SourceComponents(
-            client=OtherSourceClient(settings.network),
+            client=ArednClient(settings.aredn.source, settings.network),
             parser=parser,
-            mapper=OtherSourceMapper(parser),
+            mapper=ArednMapper(parser),
         )
 
     raise ValueError(f"不支持的数据源: {source_name}")

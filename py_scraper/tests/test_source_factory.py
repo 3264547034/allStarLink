@@ -9,10 +9,10 @@ from src.link_scraper.modules.allstarlink.source import (
     AllStarLinkMapper,
     AllStarLinkParser,
 )
-from src.link_scraper.modules.other_source.source import (
-    OtherSourceClient,
-    OtherSourceMapper,
-    OtherSourceParser,
+from src.link_scraper.modules.aredn.source import (
+    ArednClient,
+    ArednMapper,
+    ArednParser,
 )
 from src.link_scraper.sources import build_source_components
 
@@ -29,14 +29,14 @@ class TestSourceFactory(unittest.TestCase):
         self.assertIsInstance(components.parser, AllStarLinkParser)
         self.assertIsInstance(components.mapper, AllStarLinkMapper)
 
-    def test_build_other_source_components(self) -> None:
+    def test_build_aredn_components(self) -> None:
         settings = Settings.load()
 
-        components = build_source_components("other_source", settings)
+        components = build_source_components("aredn", settings)
 
-        self.assertIsInstance(components.client, OtherSourceClient)
-        self.assertIsInstance(components.parser, OtherSourceParser)
-        self.assertIsInstance(components.mapper, OtherSourceMapper)
+        self.assertIsInstance(components.client, ArednClient)
+        self.assertIsInstance(components.parser, ArednParser)
+        self.assertIsInstance(components.mapper, ArednMapper)
 
     def test_build_unknown_source_raises(self) -> None:
         settings = Settings.load()
@@ -46,46 +46,67 @@ class TestSourceFactory(unittest.TestCase):
 
     def test_settings_reads_source_name_from_env(self) -> None:
         original = os.environ.get("SOURCE_NAME")
-        os.environ["SOURCE_NAME"] = "other_source"
+        os.environ["SOURCE_NAME"] = "aredn"
         try:
             settings = Settings.load()
-            self.assertEqual(settings.source_name, "other_source")
+            self.assertEqual(settings.source_name, "aredn")
         finally:
             if original is None:
                 os.environ.pop("SOURCE_NAME", None)
             else:
                 os.environ["SOURCE_NAME"] = original
 
-    def test_settings_reads_allstarlink_task_overrides_from_env(self) -> None:
-        """验证 V3 task 级配置可由环境变量覆盖。"""
+    def test_settings_reads_aredn_task_overrides_from_env(self) -> None:
         originals = {
-            "ALLSTARLINK_ENABLED": os.environ.get("ALLSTARLINK_ENABLED"),
-            "ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED"),
-            "ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS"),
-            "ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS"),
-            "ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS": os.environ.get("ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS"),
-            "ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED": os.environ.get("ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED"),
-            "ALLSTARLINK_NODE_ONLINE_COUNT_MODE": os.environ.get("ALLSTARLINK_NODE_ONLINE_COUNT_MODE"),
+            "AREDN_ENABLED": os.environ.get("AREDN_ENABLED"),
+            "AREDN_ONLINE_SNAPSHOT_ENABLED": os.environ.get("AREDN_ONLINE_SNAPSHOT_ENABLED"),
+            "AREDN_ONLINE_SNAPSHOT_TIMEOUT_SECONDS": os.environ.get("AREDN_ONLINE_SNAPSHOT_TIMEOUT_SECONDS"),
+            "AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS": os.environ.get("AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS"),
         }
-        os.environ["ALLSTARLINK_ENABLED"] = "true"
-        os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED"] = "false"
-        os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS"] = "120"
-        os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS"] = "15"
-        os.environ["ALLSTARLINK_NODE_LIST_SNAPSHOT_COOLDOWN_SECONDS"] = "9"
-        os.environ["ALLSTARLINK_NODE_ONLINE_COUNT_ENABLED"] = "true"
-        os.environ["ALLSTARLINK_NODE_ONLINE_COUNT_MODE"] = "continuous"
+        os.environ["AREDN_ENABLED"] = "true"
+        os.environ["AREDN_ONLINE_SNAPSHOT_ENABLED"] = "true"
+        os.environ["AREDN_ONLINE_SNAPSHOT_TIMEOUT_SECONDS"] = "120"
+        os.environ["AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS"] = "9"
         try:
             settings = Settings.load()
-            self.assertTrue(settings.allstarlink.enabled)
-            self.assertFalse(settings.allstarlink.tasks.node_list_snapshot.enabled)
-            self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.interval_seconds, 120)
-            self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.timeout_seconds, 15.0)
-            self.assertEqual(settings.allstarlink.tasks.node_list_snapshot.cooldown_seconds, 9.0)
-            self.assertTrue(settings.allstarlink.tasks.node_online_count.enabled)
-            self.assertEqual(settings.allstarlink.tasks.node_online_count.mode, "continuous")
+            self.assertTrue(settings.aredn.enabled)
+            self.assertTrue(settings.aredn.tasks.online_snapshot.enabled)
+            self.assertEqual(settings.aredn.tasks.online_snapshot.timeout_seconds, 120.0)
+            self.assertEqual(settings.aredn.tasks.online_snapshot.cooldown_seconds, 9.0)
         finally:
             for key, value in originals.items():
                 if value is None:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+
+    def test_settings_reads_enabled_modules_from_env(self) -> None:
+        original = os.environ.get("ENABLED_MODULES")
+        os.environ["ENABLED_MODULES"] = "allstarlink,aredn"
+        try:
+            settings = Settings.load()
+            self.assertEqual(settings.enabled_modules, ("allstarlink", "aredn"))
+        finally:
+            if original is None:
+                os.environ.pop("ENABLED_MODULES", None)
+            else:
+                os.environ["ENABLED_MODULES"] = original
+
+    def test_settings_defaults_to_all_modules_enabled(self) -> None:
+        original_enabled = os.environ.get("ENABLED_MODULES")
+        original_source = os.environ.get("SOURCE_NAME")
+        try:
+            os.environ.pop("ENABLED_MODULES", None)
+            os.environ.pop("SOURCE_NAME", None)
+            settings = Settings.load()
+            self.assertEqual(settings.enabled_modules, ("allstarlink", "aredn"))
+        finally:
+            if original_enabled is None:
+                os.environ.pop("ENABLED_MODULES", None)
+            else:
+                os.environ["ENABLED_MODULES"] = original_enabled
+
+            if original_source is None:
+                os.environ.pop("SOURCE_NAME", None)
+            else:
+                os.environ["SOURCE_NAME"] = original_source

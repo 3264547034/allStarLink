@@ -39,6 +39,7 @@ class NetworkRuntimeConfig:
     cooldown_429: int
     request_delay_min: float
     request_delay_max: float
+    request_timeout_seconds: float
 
 
 @dataclass
@@ -49,6 +50,14 @@ class AllStarLinkSourceConfig:
     node_online_list_url: str
     asl_node_online_map_url: str
     asl_online_count_url: str
+
+
+@dataclass
+class ArednSourceConfig:
+    """AREDN 数据源接口配置。"""
+
+    online_json_url: str
+    request_timeout_seconds: float
 
 
 @dataclass
@@ -80,6 +89,13 @@ class AllStarLinkTasksConfig:
 
 
 @dataclass
+class ArednTasksConfig:
+    """AREDN 下各任务的配置集合。"""
+
+    online_snapshot: TaskScheduleConfig
+
+
+@dataclass
 class SourceRuntimeConfig:
     """source 级运行配置。"""
 
@@ -93,6 +109,14 @@ class AllStarLinkRuntimeConfig(SourceRuntimeConfig):
 
     source: AllStarLinkSourceConfig
     tasks: AllStarLinkTasksConfig
+
+
+@dataclass
+class ArednRuntimeConfig(SourceRuntimeConfig):
+    """AREDN 模块配置。"""
+
+    source: ArednSourceConfig
+    tasks: ArednTasksConfig
 
 
 @dataclass
@@ -112,39 +136,49 @@ class Settings:
     priority: PriorityConfig
     scheduler: SchedulerConfig
     allstarlink: AllStarLinkRuntimeConfig
+    aredn: ArednRuntimeConfig
     source_name: str
+    enabled_modules: tuple[str, ...]
 
     @classmethod
     def load(cls) -> "Settings":
         """统一加载运行配置。"""
 
+        source_name = os.getenv("SOURCE_NAME", "allstarlink").strip().lower() or "allstarlink"
+        enabled_modules = _read_enabled_modules_env(
+            os.getenv("ENABLED_MODULES"),
+            fallback_modules=("allstarlink", "aredn"),
+            fallback_source_name=source_name,
+        )
+
         return cls(
             neo4j=Neo4jConfig(
-                uri="bolt://121.41.230.15:7687",
-                user="neo4j",
-                password="0595",
+                uri=os.getenv("NEO4J_URI", "bolt://121.41.230.15:7687"),
+                user=os.getenv("NEO4J_USER", "neo4j"),
+                password=os.getenv("NEO4J_PASSWORD", "0595"),
             ),
             redis=RedisConfig(
-                host="121.41.230.15",
-                port=6379,
-                password="0595",
-                db=0,
+                host=os.getenv("REDIS_HOST", "121.41.230.15"),
+                port=int(os.getenv("REDIS_PORT", "6379")),
+                password=os.getenv("REDIS_PASSWORD", "0595"),
+                db=int(os.getenv("REDIS_DB", "0")),
             ),
             mysql=MySQLConfig(
-                host="121.41.230.15",
-                user="root",
-                password="0595",
-                database="allStarLink",
-                charset="utf8mb4",
+                host=os.getenv("MYSQL_HOST", "121.41.230.15"),
+                user=os.getenv("MYSQL_USER", "root"),
+                password=os.getenv("MYSQL_PASSWORD", "0595"),
+                database=os.getenv("MYSQL_DATABASE", "allStarLink"),
+                charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
             ),
             network=NetworkRuntimeConfig(
                 rate_limit=int(os.getenv("RATE_LIMIT", "10")),
-                rate_limit_window=60,
-                max_retries=3,
-                retry_backoff=2,
+                rate_limit_window=int(os.getenv("RATE_LIMIT_WINDOW", "60")),
+                max_retries=int(os.getenv("MAX_RETRIES", "3")),
+                retry_backoff=int(os.getenv("RETRY_BACKOFF", "2")),
                 cooldown_429=int(os.getenv("COOLDOWN_429", "60")),
                 request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "4.0")),
                 request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "6.0")),
+                request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
             ),
             priority=PriorityConfig(
                 high=100,
@@ -229,7 +263,41 @@ class Settings:
                     ),
                 ),
             ),
-            source_name=os.getenv("SOURCE_NAME", "allstarlink").strip().lower() or "allstarlink",
+            aredn=ArednRuntimeConfig(
+                enabled=_read_bool_env("AREDN_ENABLED", True),
+                max_parallel_jobs=int(os.getenv("AREDN_MAX_PARALLEL_JOBS", "1")),
+                source=ArednSourceConfig(
+                    online_json_url=os.getenv(
+                        "AREDN_ONLINE_JSON_URL",
+                        "https://worldmap.arednmesh.org/data/out.json",
+                    ),
+                    request_timeout_seconds=float(
+                        os.getenv("AREDN_REQUEST_TIMEOUT_SECONDS", "300")
+                    ),
+                ),
+                tasks=ArednTasksConfig(
+                    online_snapshot=TaskScheduleConfig(
+                        enabled=_read_bool_env("AREDN_ONLINE_SNAPSHOT_ENABLED", True),
+                        mode=os.getenv("AREDN_ONLINE_SNAPSHOT_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=int(
+                            os.getenv("AREDN_ONLINE_SNAPSHOT_INTERVAL_SECONDS", "3600")
+                        ),
+                        timeout_seconds=float(
+                            os.getenv("AREDN_ONLINE_SNAPSHOT_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS", "5")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv("AREDN_ONLINE_SNAPSHOT_MAX_CONSECUTIVE_FAILURES", "3")
+                        ),
+                    ),
+                ),
+            ),
+            source_name=source_name,
+            enabled_modules=enabled_modules,
         )
 
 
@@ -240,3 +308,25 @@ def _read_bool_env(name: str, default: bool) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _read_enabled_modules_env(
+    value: str | None,
+    fallback_modules: tuple[str, ...],
+    fallback_source_name: str,
+) -> tuple[str, ...]:
+    if not value:
+        modules = tuple(
+            normalized
+            for normalized in (item.strip().lower() for item in fallback_modules)
+            if normalized
+        )
+        return modules or (fallback_source_name,)
+
+    modules: list[str] = []
+    for item in value.split(","):
+        normalized = item.strip().lower()
+        if normalized and normalized not in modules:
+            modules.append(normalized)
+
+    return tuple(modules or [fallback_source_name])

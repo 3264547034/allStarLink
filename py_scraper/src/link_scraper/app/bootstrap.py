@@ -11,7 +11,7 @@ from typing import List
 
 from ..config.settings import Settings
 from ..modules.allstarlink.module import AllStarLinkModule
-from ..modules.other_source.module import OtherSourceModule
+from ..modules.aredn.module import ArednModule
 from .container import AppContainer
 from .contracts import SourceModule
 from .scheduler import AppScheduler
@@ -37,22 +37,24 @@ def configure_logging() -> None:
 
 
 def load_modules(settings: Settings) -> List[SourceModule]:
-    """按配置加载启用的 source module。
+    """按配置加载启用的 source module。"""
+    modules: list[SourceModule] = []
 
-    V3 的关键边界是：
-    1. 入口层只决定启用哪个 source module
-    2. module 自己负责返回其下的 jobs
-    3. scheduler 不关心具体 source 的内部细节
-    """
-    if settings.source_name == "allstarlink" and settings.allstarlink.enabled:
-        return [AllStarLinkModule()]
+    for module_name in settings.enabled_modules:
+        if module_name == "allstarlink" and settings.allstarlink.enabled:
+            modules.append(AllStarLinkModule())
+            continue
 
-    # 第二数据源当前先接入最小 module 骨架，
-    # 用于验证 source 横向扩展不需要修改 main.py 或 scheduler 核心逻辑。
-    if settings.source_name == "other_source":
-        return [OtherSourceModule()]
+        if module_name == "aredn" and settings.aredn.enabled:
+            modules.append(ArednModule())
+            continue
 
-    raise ValueError(f"Unsupported source module: {settings.source_name}")
+        raise ValueError(f"Unsupported source module: {module_name}")
+
+    if not modules:
+        raise ValueError("No source modules enabled")
+
+    return modules
 
 
 def apply_runtime_overrides(

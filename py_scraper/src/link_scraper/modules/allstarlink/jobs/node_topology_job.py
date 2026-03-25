@@ -32,9 +32,7 @@ class NodeTopologyJob:
         if queue_size == 0:
             await self.context.priority_queue.clear()
 
-        self.state.current_batch_no = await self.context.batch_manager.initialize_batch_no(
-            self.context.relational_storage_manager
-        )
+        self.state.current_batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
         if self.state.current_batch_no:
             self.runtime.worker.set_batch_no(self.state.current_batch_no)
 

@@ -60,13 +60,6 @@ class NodeTopologyGraphRepository:
                 create_properties=create_properties,
                 match_properties=match_properties,
             )
-            logger.info(
-                "node_topology: Neo4j 节点同步完成 node_id=%s unique_id=%s mode=preserve_counters nodes_created=%s properties_set=%s",
-                node.node_id,
-                unique_id,
-                _counter_value(summary, "nodes_created"),
-                _counter_value(summary, "properties_set"),
-            )
             return
 
         if preserve_uptime:
@@ -82,13 +75,6 @@ class NodeTopologyGraphRepository:
                 unique_id=unique_id,
                 create_properties=create_properties,
                 match_properties=match_properties,
-            )
-            logger.info(
-                "node_topology: Neo4j 节点同步完成 node_id=%s unique_id=%s mode=preserve_uptime nodes_created=%s properties_set=%s",
-                node.node_id,
-                unique_id,
-                _counter_value(summary, "nodes_created"),
-                _counter_value(summary, "properties_set"),
             )
             return
 
@@ -322,11 +308,12 @@ class NodeTopologyDimNodeRepository:
             """,
             params,
         )
-        logger.info(
-            "node_topology: MySQL 维表更新完成 node_id=%s update_current_link_count=%s",
-            node.node_id,
-            update_current_link_count,
-        )
+        if update_current_link_count:
+            logger.info(
+                "node_topology: MySQL 维表更新完成 node_id=%s update_current_link_count=%s",
+                node.node_id,
+                update_current_link_count,
+            )
 
 
 class NodeTopologyOdsRepository:
@@ -413,7 +400,10 @@ class NodeTopologyRepositories:
 
     async def upsert_linked_graph_nodes(self, bundle: CanonicalNodeBundle) -> None:
         for linked_node in bundle.linked_nodes:
-            await self.graph.upsert_node(GraphMapper.map_node(linked_node), preserve_uptime=True)
+            await self.graph.upsert_node(
+                GraphMapper.map_node(linked_node),
+                preserve_uptime=True,
+            )
 
     async def upsert_topology(self, bundle: CanonicalNodeBundle) -> None:
         connection_records = GraphMapper.map_connections(bundle.connections)

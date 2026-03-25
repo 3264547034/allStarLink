@@ -45,13 +45,13 @@ class AppContainer:
         await relational_storage_manager.connect()
         await relational_storage_manager.initialize()
 
-        priority_queue = RedisPriorityQueue(redis_client, self.settings.source_name)
+        priority_queue = RedisPriorityQueue(redis_client, "allstarlink")
         rate_limiter = RateLimiter(
             max_requests=self.settings.network.rate_limit,
             time_window=self.settings.network.rate_limit_window,
         )
         # batch_manager 依赖 Redis，因此放在 Redis client 初始化之后构建。
-        batch_manager = BatchManager(redis_client, self.settings.source_name)
+        batch_manager = BatchManager(redis_client)
 
         return AppContext(
             settings=self.settings,

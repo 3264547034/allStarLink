@@ -16,7 +16,7 @@ class NodeOnlineCountService:
 
     def __init__(self, context: AppContext) -> None:
         self.source_components = build_source_components(
-            context.settings.source_name,
+            "allstarlink",
             context.settings,
         )
         self.repository = NodeOnlineCountRepository(

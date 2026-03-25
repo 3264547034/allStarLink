@@ -9,7 +9,10 @@ from src.link_scraper.modules.allstarlink.services.node_topology_scanner import 
 
 class FakeBatchManager:
     async def get_or_create_batch_no(self, mysql_manager):
-        return "202603130001"
+        return "2026031310"
+
+    async def get_or_create_current_hour_batch_no(self):
+        return "2026031310"
 
 
 class FakeRedisQueue:

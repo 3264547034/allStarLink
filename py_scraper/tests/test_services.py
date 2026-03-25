@@ -201,6 +201,8 @@ class TestServices(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repositories.graph.calls[0][1], "2105")
         self.assertEqual(repositories.graph.calls[1][0], "node")
         self.assertEqual(repositories.graph.calls[1][1], "520580")
+        self.assertEqual(repositories.graph.calls[0], ("node", "2105", False, False))
+        self.assertEqual(repositories.graph.calls[1], ("node", "520580", False, True))
         self.assertEqual(repositories.graph.calls[2], ("node", "520580", True, True))
         self.assertEqual(repositories.dim_node.calls[0], ("2105", True))
         self.assertEqual(repositories.dim_node.calls[1], ("520580", False))

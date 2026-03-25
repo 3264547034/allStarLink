@@ -60,7 +60,7 @@ class NodeTopologyRuntime:
 def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     """装配 `node_topology` 任务运行时依赖。"""
 
-    source_components = build_source_components(context.settings.source_name, context.settings)
+    source_components = build_source_components("allstarlink", context.settings)
     repositories = NodeTopologyRepositories(
         graph=NodeTopologyGraphRepository(context.graph_storage_manager),
         dim_node=NodeTopologyDimNodeRepository(context.relational_storage_manager),

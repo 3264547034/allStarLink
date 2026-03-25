@@ -12,11 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class RelationalStorageManager(BaseDatabaseManager):
-    """只负责 MySQL 连接和基础 SQL 执行。
-
-    这里不再承载 `allstarlink` 业务写入语义。
-    具体表的更新、插入规则应下沉到各自模块 repository。
-    """
+    """只负责 MySQL 连接和基础 SQL 执行。"""
 
     def __init__(self, host: str, user: str, password: str, database: str, charset: str) -> None:
         self.host = host
@@ -83,4 +79,35 @@ class RelationalStorageManager(BaseDatabaseManager):
                     raise
         except Exception as exc:
             logger.error("执行写语句失败: %s", exc)
+            raise
+
+    async def execute_transaction(
+        self,
+        statements: list[tuple[str, Optional[dict[str, Any]]]],
+    ) -> None:
+        """在单个事务中执行多条写语句。"""
+
+        try:
+            with self.engine.begin() as conn:
+                for query, params in statements:
+                    conn.execute(text(query), params or {})
+        except Exception as exc:
+            logger.error("执行事务失败: %s", exc)
+            raise
+
+    async def execute_many(
+        self,
+        query: str,
+        params_list: list[dict[str, Any]],
+    ) -> None:
+        """在单个事务中批量执行同一条写语句。"""
+
+        if not params_list:
+            return
+
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(text(query), params_list)
+        except Exception as exc:
+            logger.error("执行批量写入失败: %s", exc)
             raise

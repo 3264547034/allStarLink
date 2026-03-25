@@ -18,7 +18,7 @@ class NodeListSnapshotService:
     def __init__(self, context: AppContext) -> None:
         self.context = context
         self.source_components = build_source_components(
-            context.settings.source_name,
+            "allstarlink",
             context.settings,
         )
         self.repository = NodeListSnapshotRepository(
@@ -50,9 +50,7 @@ class NodeListSnapshotService:
                 geo_success_count = len([node for node in nodes if node.get("geo_country_code")])
                 logger.info("node_list_snapshot: 地理增强完成，成功补全节点数=%s", geo_success_count)
 
-        batch_no = await self.context.batch_manager.initialize_batch_no(
-            self.context.relational_storage_manager
-        )
+        batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
         items = [
             NodeOnlineListItem(
                 node_id=node["node_id"],
@@ -78,7 +76,7 @@ class NodeListSnapshotService:
             await self.repository.update_dim_nodes_geo(items)
 
         snapshot = NodeListSnapshot(
-            source_name=self.context.settings.source_name,
+            source_name="allstarlink",
             captured_at=datetime.now(),
             node_count=len(nodes),
             connected_node_count=len([node for node in nodes if node.get("link_count", 0) > 0]),

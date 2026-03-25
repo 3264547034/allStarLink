@@ -33,7 +33,7 @@ class NodeTopologySnapshotScanner:
         self.current_batch_no: Optional[str] = None
 
     async def scan_and_update(self) -> None:
-        self.current_batch_no = await self.batch_manager.get_or_create_batch_no(self.mysql_manager)
+        self.current_batch_no = await self.batch_manager.get_or_create_current_hour_batch_no()
         logger.info("node_topology: 开始扫描节点列表，当前批次号 %s", self.current_batch_no)
 
         try:

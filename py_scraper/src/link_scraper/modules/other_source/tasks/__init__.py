@@ -1,3 +1,0 @@
-"""
-OtherSource task modules.
-"""
