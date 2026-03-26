@@ -29,6 +29,7 @@ class NodeTopologyWorker:
         sync_service,
         ods_service,
         repositories: NodeTopologyRepositories,
+        snapshot_repository=None,
     ) -> None:
         self.redis_queue = redis_queue
         self.network_config = network_config
@@ -38,10 +39,14 @@ class NodeTopologyWorker:
         self.sync_service = sync_service
         self.ods_service = ods_service
         self.repositories = repositories
+        self.snapshot_repository = snapshot_repository
         self.current_batch_no: Optional[str] = None
+        self._success_marked_batch_no: Optional[str] = None
 
     def set_batch_no(self, batch_no: str) -> None:
         self.current_batch_no = batch_no
+        if self._success_marked_batch_no != batch_no:
+            self._success_marked_batch_no = None
         logger.info("node_topology: worker 当前批次号设为 %s", batch_no)
 
     async def start(self) -> None:
@@ -61,6 +66,7 @@ class NodeTopologyWorker:
 
         node_id = await self.redis_queue.dequeue()
         if not node_id:
+            await self._maybe_mark_current_batch_success()
             return
 
         delay = random.uniform(
@@ -98,6 +104,34 @@ class NodeTopologyWorker:
         deleted = await self.repositories.delete_offline_node(node_id, self.current_batch_no)
         if deleted:
             logger.info("node_topology: 已删除离线节点 %s", node_id)
+
+    async def _maybe_mark_current_batch_success(self) -> None:
+        if (
+            not self.snapshot_repository
+            or not self.current_batch_no
+            or self._success_marked_batch_no == self.current_batch_no
+        ):
+            return
+
+        if await self.redis_queue.is_batch_locked():
+            return
+
+        queue_size = await self.redis_queue.get_size()
+        if queue_size != 0:
+            return
+
+        summary = await self.snapshot_repository.get_last_summary()
+        if not summary or summary.batch_no != self.current_batch_no:
+            return
+
+        if summary.status == "success":
+            self._success_marked_batch_no = self.current_batch_no
+            return
+
+        if summary.status == "running":
+            await self.snapshot_repository.update_status(self.current_batch_no, "success")
+            self._success_marked_batch_no = self.current_batch_no
+            logger.info("node_topology: 当前批次已全部完成，摘要状态更新为 success batch_no=%s", self.current_batch_no)
 
     @staticmethod
     def _get_stats(data: Dict[str, Any] | AslNodeDetailsPayload) -> Dict[str, Any]:

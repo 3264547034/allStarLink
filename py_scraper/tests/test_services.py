@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime
 
 from src.link_scraper.modules.allstarlink.models.domain import CanonicalNode, CanonicalNodeBundle
+from src.link_scraper.modules.allstarlink.models.domain.node_list_snapshot import NodeListSnapshot
 from src.link_scraper.modules.allstarlink.models.payload import AslNodeDetailsPayload
 from src.link_scraper.modules.allstarlink.repositories.node_topology_repository import (
     NodeTopologyRepositories,
@@ -65,6 +66,12 @@ class FakeQueue:
     async def dequeue(self):
         return None
 
+    async def is_batch_locked(self):
+        return False
+
+    async def get_size(self):
+        return 0
+
 
 class FakeRateLimiter:
     async def can_make_request(self):
@@ -85,6 +92,28 @@ class FakeStandaloneOdsService:
 
     async def write_bundle(self, bundle):
         self.calls.append(bundle)
+
+
+class FakeSnapshotRepository:
+    def __init__(self, summary=None) -> None:
+        self.summary = summary
+        self.updated = []
+
+    async def get_last_summary(self):
+        return self.summary
+
+    async def update_status(self, batch_no, status):
+        self.updated.append((batch_no, status))
+        if self.summary:
+            self.summary = NodeListSnapshot(
+                source_name=self.summary.source_name,
+                batch_no=self.summary.batch_no,
+                status=status,
+                captured_at=self.summary.captured_at,
+                node_count=self.summary.node_count,
+                connected_node_count=self.summary.connected_node_count,
+            )
+        return self.summary
 
 
 class TestServices(unittest.IsolatedAsyncioTestCase):
@@ -242,3 +271,31 @@ class TestServices(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ods_service.calls), 1)
         self.assertIs(sync_service.calls[0], bundle)
         self.assertIs(ods_service.calls[0], bundle)
+
+    async def test_worker_marks_summary_success_when_queue_drained(self) -> None:
+        snapshot_repository = FakeSnapshotRepository(
+            NodeListSnapshot(
+                source_name="allstarlink",
+                batch_no="202603130001",
+                status="running",
+                captured_at=datetime(2026, 3, 13, 10, 0, 0),
+                node_count=1,
+                connected_node_count=1,
+            )
+        )
+        worker = NodeTopologyWorker(
+            redis_queue=FakeQueue(),
+            network_config=type("Config", (), {"request_delay_min": 0.0, "request_delay_max": 0.0})(),
+            rate_limiter=FakeRateLimiter(),
+            fetch_service=None,
+            parse_service=None,
+            sync_service=None,
+            ods_service=None,
+            repositories=self.build_repositories(),
+            snapshot_repository=snapshot_repository,
+        )
+        worker.set_batch_no("202603130001")
+
+        await worker.process_queue()
+
+        self.assertEqual(snapshot_repository.updated, [("202603130001", "success")])

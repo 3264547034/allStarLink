@@ -7,6 +7,8 @@ from datetime import datetime
 @dataclass(frozen=True)
 class NodeListSnapshot:
     source_name: str
+    batch_no: str
+    status: str
     captured_at: datetime
     node_count: int
     connected_node_count: int

@@ -11,6 +11,7 @@ from ..repositories.node_topology_repository import (
     NodeTopologyOdsRepository,
     NodeTopologyRepositories,
 )
+from ..repositories.node_list_snapshot_repository import NodeListSnapshotRepository
 from .node_topology_fetch_service import NodeTopologyFetchService
 from .node_topology_parse_service import NodeTopologyParseService
 from .node_topology_scanner import NodeTopologySnapshotScanner
@@ -89,6 +90,10 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
         sync_service=sync_service,
         ods_service=ods_service,
         repositories=repositories,
+        snapshot_repository=NodeListSnapshotRepository(
+            context.redis_client,
+            context.relational_storage_manager,
+        ),
     )
 
     return NodeTopologyRuntime(

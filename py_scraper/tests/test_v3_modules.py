@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from datetime import datetime
 
 from src.link_scraper.app.bootstrap import load_modules
 from src.link_scraper.app.context import AppContext
@@ -10,10 +11,12 @@ from src.link_scraper.app.scheduler import AppScheduler
 from src.link_scraper.app.task_registry import TaskRegistry
 from src.link_scraper.config.settings import Settings
 from src.link_scraper.modules.allstarlink.module import AllStarLinkModule
+from src.link_scraper.modules.allstarlink.jobs.node_topology_job import NodeTopologyJob
 from src.link_scraper.modules.aredn.mappers import ArednRecordMapper
 from src.link_scraper.modules.aredn.models.domain import ArednNodeSnapshot
 from src.link_scraper.modules.aredn.models.payload import ArednWorldMapPayload
 from src.link_scraper.modules.aredn.module import ArednModule
+from src.link_scraper.modules.aredn.jobs.online_snapshot_job import ArednOnlineSnapshotJob
 from src.link_scraper.modules.aredn.services.online_snapshot_service import (
     ArednOnlineSnapshotService,
 )
@@ -21,8 +24,11 @@ from src.link_scraper.utils.geo_enricher import GeoEnricher
 
 
 class FakePriorityQueue:
+    def __init__(self) -> None:
+        self.size = 0
+
     async def get_size(self):
-        return 0
+        return self.size
 
     async def clear(self):
         return None
@@ -119,8 +125,6 @@ class FakeGraphManager(FakeClosable):
 
     async def execute_write(self, query, **params):
         self.write_calls.append((query, params))
-        if "DETACH DELETE" in query:
-            return FakeSummary(nodes_deleted=3, relationships_deleted=2)
         if "MERGE (n:Node" in query:
             return FakeSummary(nodes_created=len(params.get("nodes", [])), properties_set=len(params.get("nodes", [])))
         if "MERGE (src)-[r:CONNECTED_TO]->(dst)" in query:
@@ -336,11 +340,58 @@ class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
         statements = context.relational_storage_manager.transactions[0]
         self.assertEqual(len(statements), 3)
         self.assertEqual(statements[0][1]["count"], 2)
+        self.assertNotEqual(
+            statements[0][1]["timestamp"],
+            datetime.fromtimestamp(1773825010390 / 1000),
+        )
         self.assertEqual(statements[1][1]["name"], "AA2CP-Brooklyn-NY-TUN")
         self.assertEqual(statements[2][1]["name"], "W2ABC-NODE-1")
-        self.assertEqual(len(context.graph_storage_manager.write_calls), 3)
+        self.assertEqual(len(context.graph_storage_manager.write_calls), 2)
         self.assertEqual(len(context.graph_storage_manager.read_calls), 1)
         await service.close()
+
+
+class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
+    async def test_job_skips_rerun_when_current_batch_already_success(self) -> None:
+        context = TestV3Modules().build_context()
+        context.priority_queue.size = 0
+        context.redis_client.values["allstarlink:node_list_snapshot:last_summary"] = (
+            '{"source_name":"allstarlink","batch_no":"2026032010","status":"success","captured_at":"2026-03-20T10:00:00","node_count":1,"connected_node_count":1}'
+        )
+        job = NodeTopologyJob(context)
+        job._calculate_seconds_to_next_hour = lambda: 0
+
+        await job.run_once()
+
+        self.assertEqual(len(context.relational_storage_manager.transactions), 0)
+
+
+class TestArednOnlineSnapshotJob(unittest.IsolatedAsyncioTestCase):
+    async def test_startup_recovery_clears_stale_lock(self) -> None:
+        context = TestV3Modules().build_context()
+        context.redis_client.values["aredn:online_snapshot:state"] = (
+            '{"status": "running", "batch_no": "2026032010", "updated_at": "2026-03-20T10:00:00"}'
+        )
+        context.redis_client.values["aredn:online_snapshot:run_lock"] = "stale-token"
+        job = ArednOnlineSnapshotJob(context)
+
+        action = await job._decide_next_action()
+
+        self.assertEqual(action, "resume")
+        self.assertNotIn("aredn:online_snapshot:run_lock", context.redis_client.values)
+
+    async def test_recovery_waits_when_lock_still_exists_after_startup(self) -> None:
+        context = TestV3Modules().build_context()
+        context.redis_client.values["aredn:online_snapshot:state"] = (
+            '{"status": "running", "batch_no": "2026032010", "updated_at": "2026-03-20T10:00:00"}'
+        )
+        context.redis_client.values["aredn:online_snapshot:run_lock"] = "active-token"
+        job = ArednOnlineSnapshotJob(context)
+        job._startup_recovery_pending = False
+
+        action = await job._decide_next_action()
+
+        self.assertEqual(action, "retry")
 
 
 class TestArednGraphLinkMapping(unittest.TestCase):

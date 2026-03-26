@@ -31,6 +31,8 @@ class ArednOnlineSnapshotJob:
         self.last_success_key = "aredn:online_snapshot:last_success_batch"
         self.last_failed_key = "aredn:online_snapshot:last_failed_batch"
         self.lock_ttl_seconds = max(int(self.schedule_spec.interval_seconds or 3600) * 2, 7200)
+        self.resume_retry_seconds = 10
+        self._startup_recovery_pending = True
 
     async def start(self) -> None:
         self._running = True
@@ -38,19 +40,34 @@ class ArednOnlineSnapshotJob:
 
         try:
             while self._running:
-                if await self._should_resume_immediately():
+                action = await self._decide_next_action()
+                if action == "resume":
                     logger.info("aredn.online_snapshot: 检测到未完成批次，立即启动新批次重跑")
+                elif action == "retry":
+                    logger.info(
+                        "aredn.online_snapshot: 检测到运行锁存在，%s 秒后重试恢复",
+                        self.resume_retry_seconds,
+                    )
+                    await asyncio.sleep(self.resume_retry_seconds)
+                    continue
                 else:
                     await self._sleep_to_next_hour()
 
                 if not self._running:
                     break
-                await self.run_once()
+                executed = await self.run_once()
+                self._startup_recovery_pending = False
+                if not executed:
+                    logger.info(
+                        "aredn.online_snapshot: 运行锁仍存在，%s 秒后重试",
+                        self.resume_retry_seconds,
+                    )
+                    await asyncio.sleep(self.resume_retry_seconds)
         except asyncio.CancelledError:
             logger.info("aredn.online_snapshot: 任务已取消")
             raise
 
-    async def run_once(self) -> None:
+    async def run_once(self) -> bool:
         lock_token = str(uuid4())
         lock_acquired = await self.context.redis_client.set(
             self.lock_key,
@@ -60,7 +77,7 @@ class ArednOnlineSnapshotJob:
         )
         if not lock_acquired:
             logger.warning("aredn.online_snapshot: 运行锁已存在，跳过本轮执行")
-            return
+            return False
 
         batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
         self.state.current_batch_no = batch_no
@@ -84,20 +101,34 @@ class ArednOnlineSnapshotJob:
             if current_token == lock_token:
                 await self.context.redis_client.delete(self.lock_key)
                 logger.info("aredn.online_snapshot: 已释放运行锁 batch_no=%s", batch_no)
+        return True
 
     async def shutdown(self) -> None:
         self._running = False
         await self.service.close()
 
-    async def _should_resume_immediately(self) -> bool:
+    async def _decide_next_action(self) -> str:
         raw_state = await self.context.redis_client.get(self.state_key)
         if not raw_state:
-            return False
+            return "sleep"
         try:
             payload = json.loads(raw_state)
         except (TypeError, ValueError, json.JSONDecodeError):
-            return False
-        return payload.get("status") in {"running", "failed"}
+            return "sleep"
+
+        if payload.get("status") not in {"running", "failed"}:
+            return "sleep"
+
+        current_lock = await self.context.redis_client.get(self.lock_key)
+        if current_lock and self._startup_recovery_pending:
+            await self.context.redis_client.delete(self.lock_key)
+            logger.warning("aredn.online_snapshot: 启动恢复检测到旧运行锁，已清理后准备重跑")
+            return "resume"
+
+        if current_lock:
+            return "retry"
+
+        return "resume"
 
     async def _sleep_to_next_hour(self) -> None:
         seconds = self._seconds_to_next_hour()

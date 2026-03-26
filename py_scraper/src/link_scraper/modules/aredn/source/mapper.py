@@ -1,5 +1,6 @@
 """AREDN payload 到领域对象的映射。"""
 
+from datetime import datetime
 from typing import Any, Dict, List
 
 from ..models.domain import ArednNodeSnapshot, ArednOnlineCount
@@ -21,10 +22,14 @@ class ArednMapper:
     def map_node_detail(self, payload: Any, batch_no: str | None = None):
         return None
 
-    def map_online_count(self, payload: ArednWorldMapPayload) -> ArednOnlineCount:
+    def map_online_count(
+        self,
+        payload: ArednWorldMapPayload,
+        captured_at: datetime | None = None,
+    ) -> ArednOnlineCount:
         return ArednOnlineCount(
             count=len(payload.nodes),
-            timestamp=payload.generated_at,
+            timestamp=captured_at or datetime.now(),
         )
 
     def map_snapshot(self, payload: ArednWorldMapPayload, batch_no: str) -> list[ArednNodeSnapshot]:

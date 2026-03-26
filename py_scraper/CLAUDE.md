@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-这是一个基于 Python 的 AllStarLink 无线电节点数据爬虫项目，采用模块化架构设计以支持多数据源。项目爬取节点拓扑数据，通过 ETL 流程处理后存储到 MySQL、Neo4j（图数据库）和 Redis。
+这是一个基于 Python 的链路数据爬虫项目，采用模块化架构设计以支持多数据源。当前已接入 AllStarLink 和 AREDN，项目通过 ETL 流程处理后存储到 MySQL、Neo4j（图数据库）和 Redis。
 
 **当前状态**：项目已完成 V3 重构（2026-03-14），从单体结构演进为模块化、数据源无关的架构。
 
@@ -13,7 +13,7 @@
 1. **主实现代码**：所有当前生产代码位于 `src/link_scraper/`。`scraperV1/` 中的遗留代码仅供历史参考，不应作为开发依据。
 2. **模块化设计**：每个数据源（如 AllStarLink）是一个自包含的模块，拥有独立的 jobs、services、repositories、models 和 source adapters。
 3. **精简全局框架**：全局层（`app/`、`config/`、`database/`）只提供共享的运行时能力——启动引导、调度和数据库连接。
-4. **数据源独立性**：框架设计支持多个链路数据源，但目前只有 AllStarLink 完整实现。
+4. **数据源独立性**：框架设计支持多个链路数据源，当前已落地 `allstarlink` 和 `aredn` 两个模块。
 
 ## 目录结构
 
@@ -31,7 +31,7 @@ src/link_scraper/
 │   │   ├── source/      # AllStarLink 的 API 客户端、解析器、映射器
 │   │   ├── models/      # payload、domain、record 模型
 │   │   └── module.py    # 模块注册
-│   └── other_source/    # 未来数据源的骨架
+│   └── aredn/           # AREDN 模块（已实现）
 ├── task_queue/          # 基于 Redis 的优先级队列
 └── utils/               # 共享工具（logger、rate_limiter、batch_manager）
 ```
@@ -75,6 +75,7 @@ python -m link_scraper.main 10 6.0 4.0 60
 **调度器：**
 - `SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS`：优雅关闭超时时间（默认：30）
 - `SCHEDULER_MAX_TOTAL_JOBS`：最大并发任务数（默认：10）
+- `ENABLED_MODULES`：启用的模块列表，逗号分隔（默认：`allstarlink,aredn`）
 
 **AllStarLink 模块：**
 - `ALLSTARLINK_ENABLED`：启用 AllStarLink 模块（默认：true）
@@ -84,6 +85,15 @@ python -m link_scraper.main 10 6.0 4.0 60
 - `ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED`：启用列表快照（默认：true）
 - `ALLSTARLINK_NODE_LIST_SNAPSHOT_MODE`：模式 "continuous" 或 "interval"（默认：interval）
 - `ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS`：快照间隔秒数（默认：3600）
+
+**AREDN 模块：**
+- `AREDN_ENABLED`：启用 AREDN 模块（默认：true）
+- `AREDN_ONLINE_JSON_URL`：AREDN worldmap 聚合快照地址
+- `AREDN_REQUEST_TIMEOUT_SECONDS`：AREDN 聚合接口请求超时（默认：600）
+- `AREDN_ONLINE_SNAPSHOT_ENABLED`：启用 AREDN 快照任务（默认：true）
+- `AREDN_ONLINE_SNAPSHOT_MODE`：模式 "continuous"（默认）
+- `AREDN_ONLINE_SNAPSHOT_INTERVAL_SECONDS`：整点快照间隔秒数（默认：3600）
+- `AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS`：任务失败后的冷却时间
 
 ### Docker 部署
 
@@ -110,38 +120,51 @@ docker run -d \
 python -m unittest discover -s tests
 ```
 
-当前测试套件：32 个测试，覆盖 mappers、repositories、services 和 scanner 逻辑。
+当前测试套件：44 个测试，覆盖 clients、mappers、repositories、services、jobs 和 scanner 逻辑。
 
 ## 数据流架构
 
-### 两个主要任务
+### 当前主要任务
 
-1. **node_topology**（continuous 模式）：主生产流水线
+1. **allstarlink.node_topology**（continuous 模式）：主生产流水线
    - Scanner 从 API 抓取在线节点列表
    - 更新 MySQL `dim_nodes` 表的连接数和在线状态
    - 将 `link_count > 1` 的节点加入 Redis 优先级队列
    - Worker 消费队列，抓取节点详情，解析拓扑
    - 写入 Neo4j 图（节点 + 关系）和 MySQL（dim + ODS 表）
 
-2. **node_list_snapshot**（interval 模式，每 3600 秒）：轻量级监控
+2. **allstarlink.node_list_snapshot**（interval 模式，每 3600 秒）：轻量级监控
    - 定期抓取在线节点列表
-   - 生成节点数量摘要
-   - 仅写入 Redis（无 MySQL 持久化）
+   - 生成当前小时摘要并写入 Redis
+   - 摘要包含 `batch_no + status`
+   - 当 topology 队列清空后，当前批次摘要会被标记为 `success`
+
+3. **aredn.online_snapshot**（continuous 模式，任务内整点对齐）
+   - 抓取 AREDN `out.json`
+   - 统计在线节点数并写入 MySQL
+   - 追加写入 MySQL 在线详情历史
+   - 写入 Neo4j 节点与关系，按批次保留历史图快照
+   - 使用 Redis 运行锁和状态记录控制恢复
 
 ### 数据存储层
 
 **MySQL 表：**
 - `dim_nodes`：节点维度表（最新状态，upsert 操作）
 - `ods_nodes_details`：ODS 明细快照表，包含 batch_no
+- `ods_aredn_node_online_details`：AREDN 在线详情历史表，按 `name + batch_no` 追加
+- `ods_aredn_node_online_count`：AREDN 在线数量统计表，`timestamp` 使用本地抓取时间
 
 **Neo4j：**
 - 节点：`Node` 类型，unique_id = `{node_id}_{batch_no}`
 - 关系：`CONNECTED_TO`，包含连接元数据
 - 注意：图按批次隔离，不是滚动更新
+- AREDN 同样按 `name_batch_no` 保留多批次图快照，不再替换式清空历史
 
 **Redis：**
 - 优先级队列，存储待抓取详情的节点 ID
-- 最新快照摘要
+- `batch:hour:<YYYYMMDDHH>` 小时级批次号注册表
+- AllStarLink 最新快照摘要
+- AREDN 运行锁、状态和最近成功/失败批次
 
 ## 模型与映射器
 
@@ -180,7 +203,7 @@ python -m unittest discover -s tests
 7. 在模块的 `module.py` 中注册
 8. 通过环境变量启用
 
-参考 `modules/allstarlink/` 作为完整示例。`modules/other_source/` 目录提供了骨架。
+参考 `modules/allstarlink/` 和 `modules/aredn/` 作为两个已落地示例。
 
 ## 配置管理
 
@@ -189,14 +212,14 @@ python -m unittest discover -s tests
 - `Settings.load()` 从环境变量加载配置，带默认值
 - 数据库连接（MySQL、Neo4j、Redis）
 - 网络/速率限制设置
-- 模块特定配置在 `AllStarLinkRuntimeConfig` 下
+- 模块特定配置在 `AllStarLinkRuntimeConfig` 和 `ArednRuntimeConfig` 下
 - 任务调度配置在 `TaskScheduleConfig` 下
 
 ## 重要说明
 
 1. **顺序处理**：Worker 顺序处理队列项，带速率限制和随机延迟，避免压垮源 API。
 
-2. **批次号**：每个扫描周期生成新的 `batch_no`，用于追踪数据血缘和 Neo4j 图隔离。
+2. **批次号**：当前统一使用 `batch:hour:<YYYYMMDDHH>` 作为小时级批次注册表，各模块在同一小时内共享同一个 `batch_no`。
 
 3. **优雅关闭**：应用处理 `KeyboardInterrupt`，在配置的超时时间内优雅关闭。
 
@@ -205,6 +228,7 @@ python -m unittest discover -s tests
 5. **子节点**：当节点作为另一节点的子节点/连接出现但尚未直接爬取时，会创建"占位符"节点，包含最少数据。后续爬取时补全完整详情。
 
 6. **不清理离线节点**：Scanner 不删除离线节点，只更新 `is_active` 状态。
+7. **AREDN 恢复**：AREDN 启动时若发现 `state in {running, failed}`，会优先清理 stale lock 后补跑；若锁仍存在则按 `10s` 退避。
 
 ## 常见开发模式
 
@@ -228,7 +252,7 @@ python -m unittest discover -s tests
 1. Neo4j 图按批次隔离，不是连续滚动更新
 2. 子节点完整性未显式建模
 3. 单模块内无并发任务控制
-4. 第二数据源（`other_source`）仅为骨架
+4. MySQL 与 Neo4j 的批次历史会持续增长，需要后续归档策略
 
 ## 文档
 

@@ -222,7 +222,7 @@ Redis 主要承担两类职责：
 
 推荐策略：
 
-1. MySQL 明细表使用 `INSERT ... ON DUPLICATE KEY UPDATE`
+1. MySQL 明细表按 `name + batch_no` 全量追加
 2. Neo4j 节点使用 `MERGE`
 3. Neo4j 关系使用批次维度更新或重建
 
@@ -344,7 +344,7 @@ AREDN 图节点主坐标优先采用：
 写入策略：
 
 1. 每轮插入一条统计记录
-2. 字段包括 `count` 和业务时间 `timestamp`
+2. `timestamp` 使用本地抓取时间
 
 ### 10.2 在线节点详情表
 
@@ -354,9 +354,9 @@ AREDN 图节点主坐标优先采用：
 
 写入策略：
 
-1. 使用 `name` 作为唯一键
-2. 每轮使用 `INSERT ... ON DUPLICATE KEY UPDATE`
-3. 保存当前节点最新在线明细
+1. 使用 `name + batch_no` 作为批次维度唯一键
+2. 每轮使用 `INSERT`
+3. 保留每个批次的全量在线明细历史
 
 落库字段：
 
@@ -423,6 +423,7 @@ AREDN 图节点主坐标优先采用：
 1. 先批量 upsert 所有节点
 2. 再批量创建或更新关系
 3. 只为本轮已存在的节点对建立关系
+4. 不清理历史批次图，按 `unique_id = name_batch_no` 保留多批次快照
 
 ## 12. 模块主流程
 
@@ -453,7 +454,7 @@ online_snapshot_job
 2. 抓取成功与节点数
 3. 当前 `batch_no`
 4. 在线节点数写入成功
-5. MySQL 详情 upsert 成功数量
+5. MySQL 详情追加写入成功数量
 6. Neo4j 节点同步成功数量
 7. Neo4j 关系同步成功数量
 8. 地理增强失败数量

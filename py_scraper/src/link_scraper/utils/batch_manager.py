@@ -13,11 +13,10 @@ class BatchManager:
 
     def __init__(self, redis_client: redis.Redis):
         self.redis_client = redis_client
-        self.current_batch_key = "batch:current_hour"
 
-    async def get_current_batch_no(self) -> str | None:
+    async def get_current_batch_no(self, now: datetime | None = None) -> str | None:
         try:
-            return await self.redis_client.get(self.current_batch_key)
+            return await self.redis_client.get(self._hour_key(self._format_hour_batch_no(now)))
         except Exception as exc:
             logger.error("从 Redis 获取批次号失败: %s", exc)
             return None
@@ -28,7 +27,6 @@ class BatchManager:
 
     async def set_batch_no(self, batch_no: str) -> None:
         try:
-            await self.redis_client.set(self.current_batch_key, batch_no)
             await self.redis_client.set(self._hour_key(batch_no), batch_no)
         except Exception as exc:
             logger.error("设置批次号失败: %s", exc)
@@ -41,23 +39,19 @@ class BatchManager:
         try:
             existing = await self.redis_client.get(hour_key)
             if existing:
-                await self.redis_client.set(self.current_batch_key, existing)
                 return existing
 
             created = await self.redis_client.set(hour_key, hour_batch_no, nx=True)
             if created:
-                await self.redis_client.set(self.current_batch_key, hour_batch_no)
                 return hour_batch_no
 
             existing = await self.redis_client.get(hour_key)
             if existing:
-                await self.redis_client.set(self.current_batch_key, existing)
                 return existing
         except Exception as exc:
             logger.error("创建小时批次号失败: %s", exc)
             raise
 
-        await self.redis_client.set(self.current_batch_key, hour_batch_no)
         return hour_batch_no
 
     async def initialize_batch_no(self, mysql_manager=None) -> str:

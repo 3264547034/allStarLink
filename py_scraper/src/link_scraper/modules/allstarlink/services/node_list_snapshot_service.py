@@ -71,20 +71,25 @@ class NodeListSnapshotService:
             )
             for node in nodes
         ]
-        if items:
-            await self.repository.insert_online_list(items)
-            await self.repository.update_dim_nodes_geo(items)
-
         snapshot = NodeListSnapshot(
             source_name="allstarlink",
+            batch_no=batch_no,
+            status="running",
             captured_at=datetime.now(),
             node_count=len(nodes),
             connected_node_count=len([node for node in nodes if node.get("link_count", 0) > 0]),
         )
         await self.repository.save(snapshot)
+
+        if items:
+            await self.repository.insert_online_list(items)
+            await self.repository.update_dim_nodes_geo(items)
+
         logger.info(
-            "Captured node list snapshot: source=%s node_count=%s connected_nodes=%s",
+            "Captured node list snapshot: source=%s batch_no=%s status=%s node_count=%s connected_nodes=%s",
             snapshot.source_name,
+            snapshot.batch_no,
+            snapshot.status,
             snapshot.node_count,
             snapshot.connected_node_count,
         )

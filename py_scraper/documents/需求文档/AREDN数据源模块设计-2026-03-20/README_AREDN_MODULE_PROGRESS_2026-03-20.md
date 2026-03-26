@@ -74,15 +74,16 @@
 已完成：
 
 1. MySQL 写入 `ods_aredn_node_online_count`
-2. MySQL upsert `ods_aredn_node_online_details`
+2. MySQL 追加写入 `ods_aredn_node_online_details`
 3. Neo4j 写入 AREDN 节点
 4. Neo4j 写入 `CONNECTED_TO` 关系
 
 当前策略：
 
 1. MySQL `count + detail` 走单库事务
-2. Neo4j 走独立幂等写
-3. 每轮先清理旧的 AREDN 图快照，再写入本轮新快照
+2. `ods_aredn_node_online_details` 按批次全量追加
+3. `ods_aredn_node_online_count.timestamp` 使用本地抓取时间
+4. Neo4j 走独立幂等写并保留多批次图快照
 
 ### 2.5 Redis 锁与状态
 
@@ -144,7 +145,6 @@ aredn.online_snapshot
 -> 统计在线节点数
 -> 地理增强
 -> MySQL 事务写入 count + details
--> Neo4j 清理旧 AREDN 图
 -> Neo4j 写入节点与关系
 -> 更新 Redis 状态
 -> 释放锁
@@ -166,7 +166,7 @@ python -m unittest discover -s tests
 
 当前结果：
 
-1. `36` 个测试通过
+1. `44` 个测试通过
 
 ## 5. 当前限制
 
@@ -185,21 +185,22 @@ python -m unittest discover -s tests
 3. `priority_queue` 目前仍固定以 `allstarlink` 为命名空间初始化
 4. 因此当前“多模块同步运行”已经成立，但队列基础设施仍偏向 AllStarLink 场景
 
-### 5.2 Neo4j 当前采用“替换式快照”
+### 5.2 当前图与明细均按批次保留历史
 
 当前实现是：
 
-1. 每轮先清理旧 AREDN 图节点
-2. 再写入本轮快照
+1. MySQL 在线详情表按 `name + batch_no` 维度追加
+2. Neo4j 节点与关系按批次保留快照
+3. 查询当前快照时需要显式带上 `batch_no`
 
 优点：
 
-1. 逻辑简单
-2. 不容易累积脏关系
+1. 可回溯每个批次的历史结果
+2. MySQL 与 Neo4j 的批次语义保持一致
 
 限制：
 
-1. 不保留 AREDN 图的多批次历史
+1. MySQL 和 Neo4j 数据量会持续增长
 
 ## 6. 后续建议
 
@@ -208,7 +209,7 @@ python -m unittest discover -s tests
 1. 观察 AREDN 实跑日志与数据质量
 2. 如有需要，再补 AREDN 字段清洗规则
 3. 继续解耦 `container` 中固定的 AllStarLink 队列初始化逻辑
-4. 如需保留图历史，再把 Neo4j 从“替换式快照”升级为“多批次图快照”
+4. 按数据量评估 MySQL 与 Neo4j 的归档或保留策略
 
 ## 7. 结论
 

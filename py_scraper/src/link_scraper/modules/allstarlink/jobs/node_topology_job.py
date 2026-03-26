@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from ....app.context import AppContext
 from ..models.domain import NodeTopologyRuntimeState
+from ..repositories import NodeListSnapshotRepository
 from ..schedules.node_topology_schedule import build_node_topology_schedule
 from ..services.node_topology_service import NodeTopologyRuntime, build_node_topology_runtime
 
@@ -21,6 +22,10 @@ class NodeTopologyJob:
         self.context = context
         self.schedule_spec = build_node_topology_schedule(context.settings)
         self.runtime: NodeTopologyRuntime = build_node_topology_runtime(context)
+        self.snapshot_repository = NodeListSnapshotRepository(
+            context.redis_client,
+            context.relational_storage_manager,
+        )
         self.state = NodeTopologyRuntimeState()
         self._running = False
 
@@ -51,7 +56,26 @@ class NodeTopologyJob:
         """执行一轮主链状态判断。"""
 
         queue_size = await self.context.priority_queue.get_size()
+        current_batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
+        summary = await self.snapshot_repository.get_last_summary()
         if queue_size == 0:
+            if summary and summary.batch_no == current_batch_no and summary.status == "success":
+                logger.info(
+                    "node_topology: 当前批次已完成且队列为空，跳过重跑 batch_no=%s",
+                    current_batch_no,
+                )
+                await asyncio.sleep(self._calculate_seconds_to_next_hour())
+                return
+
+            if summary and summary.batch_no == current_batch_no and summary.status == "running":
+                await self.snapshot_repository.update_status(current_batch_no, "success")
+                logger.info(
+                    "node_topology: 当前批次队列已清空，摘要状态更新为 success 并跳过重跑 batch_no=%s",
+                    current_batch_no,
+                )
+                await asyncio.sleep(self._calculate_seconds_to_next_hour())
+                return
+
             await self.context.priority_queue.clear()
             await self.runtime.scanner.scan_and_update()
             self.state.current_batch_no = self.runtime.scanner.get_current_batch_no()

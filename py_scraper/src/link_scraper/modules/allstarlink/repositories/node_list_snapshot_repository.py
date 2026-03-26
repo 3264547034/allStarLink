@@ -3,6 +3,7 @@
 import json
 import logging
 from dataclasses import asdict
+from datetime import datetime
 
 from ..models.domain import NodeListSnapshot, NodeOnlineListItem
 
@@ -23,6 +24,50 @@ class NodeListSnapshotRepository:
         payload = asdict(snapshot)
         payload["captured_at"] = snapshot.captured_at.isoformat()
         await self.redis_client.set(self.snapshot_key, json.dumps(payload, ensure_ascii=True))
+
+    async def get_last_summary(self) -> NodeListSnapshot | None:
+        raw = await self.redis_client.get(self.snapshot_key)
+        if not raw:
+            return None
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            logger.warning("node_list_snapshot: Redis 最新摘要解析失败")
+            return None
+
+        captured_at_raw = payload.get("captured_at")
+        try:
+            captured_at = datetime.fromisoformat(captured_at_raw) if captured_at_raw else None
+        except (TypeError, ValueError):
+            captured_at = None
+
+        if captured_at is None:
+            return None
+
+        return NodeListSnapshot(
+            source_name=str(payload.get("source_name", "allstarlink") or "allstarlink"),
+            batch_no=str(payload.get("batch_no", "") or ""),
+            status=str(payload.get("status", "") or ""),
+            captured_at=captured_at,
+            node_count=int(payload.get("node_count", 0) or 0),
+            connected_node_count=int(payload.get("connected_node_count", 0) or 0),
+        )
+
+    async def update_status(self, batch_no: str, status: str) -> NodeListSnapshot | None:
+        summary = await self.get_last_summary()
+        if not summary or summary.batch_no != batch_no:
+            return None
+
+        updated = NodeListSnapshot(
+            source_name=summary.source_name,
+            batch_no=summary.batch_no,
+            status=status,
+            captured_at=summary.captured_at,
+            node_count=summary.node_count,
+            connected_node_count=summary.connected_node_count,
+        )
+        await self.save(updated)
+        return updated
 
     async def insert_online_list(self, items: list[NodeOnlineListItem]) -> None:
         query = """

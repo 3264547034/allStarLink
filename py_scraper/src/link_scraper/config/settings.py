@@ -272,7 +272,7 @@ class Settings:
                         "https://worldmap.arednmesh.org/data/out.json",
                     ),
                     request_timeout_seconds=float(
-                        os.getenv("AREDN_REQUEST_TIMEOUT_SECONDS", "300")
+                        os.getenv("AREDN_REQUEST_TIMEOUT_SECONDS", "600")
                     ),
                 ),
                 tasks=ArednTasksConfig(

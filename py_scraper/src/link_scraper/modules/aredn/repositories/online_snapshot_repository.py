@@ -67,22 +67,6 @@ class ArednOnlineSnapshotRepository:
                     VALUES
                     (:name, :callsign, :node_details, :tunnels, :lat, :lon, :mlat, :mlon,
                      :gridsquare, :meshrf, :sysinfo, :interfaces, :link_info, :lastseen, :firstseen, :batch_no)
-                    ON DUPLICATE KEY UPDATE
-                    callsign = VALUES(callsign),
-                    node_details = VALUES(node_details),
-                    tunnels = VALUES(tunnels),
-                    lat = VALUES(lat),
-                    lon = VALUES(lon),
-                    mlat = VALUES(mlat),
-                    mlon = VALUES(mlon),
-                    gridsquare = VALUES(gridsquare),
-                    meshrf = VALUES(meshrf),
-                    sysinfo = VALUES(sysinfo),
-                    interfaces = VALUES(interfaces),
-                    link_info = VALUES(link_info),
-                    lastseen = VALUES(lastseen),
-                    firstseen = VALUES(firstseen),
-                    batch_no = VALUES(batch_no)
                     """,
                     {
                         "name": record.name,
@@ -116,18 +100,13 @@ class ArednOnlineSnapshotRepository:
         node_records: list[ArednGraphNodeRecord],
         link_records: list[ArednGraphLinkRecord],
     ) -> None:
-        clear_summary = await self.neo4j_manager.execute_write(
-            """
-            MATCH (n:Node {node_type: 'Aredn'})
-            DETACH DELETE n
-            """
-        )
-        logger.info(
-            "aredn.online_snapshot: Neo4j AREDN 历史图快照清理完成 nodes_deleted=%s relationships_deleted=%s",
-            _counter_value(clear_summary, "nodes_deleted"),
-            _counter_value(clear_summary, "relationships_deleted"),
-        )
+        await self.persist_graph_snapshot(node_records, link_records)
 
+    async def persist_graph_snapshot(
+        self,
+        node_records: list[ArednGraphNodeRecord],
+        link_records: list[ArednGraphLinkRecord],
+    ) -> None:
         if node_records:
             node_summary = await self.neo4j_manager.execute_write(
                 """

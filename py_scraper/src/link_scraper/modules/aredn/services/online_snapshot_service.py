@@ -1,6 +1,7 @@
 """AREDN 在线快照服务。"""
 
 import logging
+from datetime import datetime
 
 from ....app.context import AppContext
 from ....sources import build_source_components
@@ -30,7 +31,8 @@ class ArednOnlineSnapshotService:
             logger.warning("aredn.online_snapshot: 本轮未拿到 out.json 数据")
             return
 
-        count = self.source_components.mapper.map_online_count(payload)
+        captured_at = datetime.now()
+        count = self.source_components.mapper.map_online_count(payload, captured_at=captured_at)
         nodes = self.source_components.mapper.map_snapshot(payload, batch_no)
         logger.info(
             "aredn.online_snapshot: 开始处理批次 batch_no=%s online_count=%s",
@@ -48,7 +50,7 @@ class ArednOnlineSnapshotService:
             ArednRecordMapper.map_online_count(count),
             detail_records,
         )
-        await self.repository.replace_graph_snapshot(graph_nodes, graph_links)
+        await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
         logger.info(
             "aredn.online_snapshot: 批次同步完成 batch_no=%s nodes=%s links=%s",
             batch_no,
