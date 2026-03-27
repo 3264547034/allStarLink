@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 from datetime import datetime, timedelta
 
 from ....app.context import AppContext
@@ -102,12 +103,12 @@ class NodeTopologyJob:
         """
         now = datetime.now()
         next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-        seconds = int((next_hour - now).total_seconds())
+        seconds = math.ceil((next_hour - now).total_seconds())
 
         # 如果距离下一个整点少于 3 分钟，跳到再下一个整点
         if seconds < 180:
             next_hour += timedelta(hours=1)
-            seconds = int((next_hour - now).total_seconds())
+            seconds = math.ceil((next_hour - now).total_seconds())
 
         return seconds
 

@@ -1,6 +1,7 @@
 """AllStarLink `node_online_count` 任务入口。"""
 
 import asyncio
+import math
 from datetime import datetime, timedelta
 
 from ....app.context import AppContext
@@ -31,7 +32,7 @@ class NodeOnlineCountJob:
         """计算从当前时刻到下一个整点的秒数。"""
         now = datetime.now()
         next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-        return max(1, int((next_hour - now).total_seconds()))
+        return max(1, math.ceil((next_hour - now).total_seconds()))
 
     async def shutdown(self) -> None:
         self._running = False

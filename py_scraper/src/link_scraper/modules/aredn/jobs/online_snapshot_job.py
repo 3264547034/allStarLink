@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import math
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -156,4 +157,4 @@ class ArednOnlineSnapshotJob:
     def _seconds_to_next_hour() -> int:
         now = datetime.now()
         next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-        return max(1, int((next_hour - now).total_seconds()))
+        return max(1, math.ceil((next_hour - now).total_seconds()))

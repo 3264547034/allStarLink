@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 
 from src.link_scraper.app.bootstrap import load_modules
 from src.link_scraper.app.context import AppContext
@@ -11,6 +12,7 @@ from src.link_scraper.app.scheduler import AppScheduler
 from src.link_scraper.app.task_registry import TaskRegistry
 from src.link_scraper.config.settings import Settings
 from src.link_scraper.modules.allstarlink.module import AllStarLinkModule
+from src.link_scraper.modules.allstarlink.jobs.node_online_count_job import NodeOnlineCountJob
 from src.link_scraper.modules.allstarlink.jobs.node_topology_job import NodeTopologyJob
 from src.link_scraper.modules.aredn.mappers import ArednRecordMapper
 from src.link_scraper.modules.aredn.models.domain import ArednNodeSnapshot
@@ -352,6 +354,20 @@ class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
+    def test_calculate_seconds_to_next_hour_rounds_up_at_hour_boundary(self) -> None:
+        expected_now = datetime(2026, 3, 27, 22, 59, 58, 398000)
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return expected_now
+
+        with patch(
+            "src.link_scraper.modules.allstarlink.jobs.node_topology_job.datetime",
+            FrozenDateTime,
+        ):
+            self.assertEqual(NodeTopologyJob(TestV3Modules().build_context())._calculate_seconds_to_next_hour(), 3602)
+
     async def test_job_skips_rerun_when_current_batch_already_success(self) -> None:
         context = TestV3Modules().build_context()
         context.priority_queue.size = 0
@@ -366,7 +382,37 @@ class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(context.relational_storage_manager.transactions), 0)
 
 
+class TestAllStarLinkNodeOnlineCountJob(unittest.TestCase):
+    def test_calculate_seconds_to_next_hour_rounds_up_to_avoid_early_start(self) -> None:
+        expected_now = datetime(2026, 3, 27, 22, 59, 58, 398000)
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return expected_now
+
+        with patch(
+            "src.link_scraper.modules.allstarlink.jobs.node_online_count_job.datetime",
+            FrozenDateTime,
+        ):
+            self.assertEqual(NodeOnlineCountJob(TestV3Modules().build_context())._calculate_seconds_to_next_hour(), 2)
+
+
 class TestArednOnlineSnapshotJob(unittest.IsolatedAsyncioTestCase):
+    def test_seconds_to_next_hour_rounds_up_to_avoid_early_start(self) -> None:
+        expected_now = datetime(2026, 3, 27, 22, 59, 58, 398000)
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return expected_now
+
+        with patch(
+            "src.link_scraper.modules.aredn.jobs.online_snapshot_job.datetime",
+            FrozenDateTime,
+        ):
+            self.assertEqual(ArednOnlineSnapshotJob._seconds_to_next_hour(), 2)
+
     async def test_startup_recovery_clears_stale_lock(self) -> None:
         context = TestV3Modules().build_context()
         context.redis_client.values["aredn:online_snapshot:state"] = (
