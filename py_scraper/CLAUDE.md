@@ -95,6 +95,23 @@ python -m link_scraper.main 10 6.0 4.0 60
 - `AREDN_ONLINE_SNAPSHOT_INTERVAL_SECONDS`：整点快照间隔秒数（默认：3600）
 - `AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS`：任务失败后的冷却时间
 
+### 环境配置
+
+数据库连接必需的环境变量：
+- `NEO4J_URI`：Neo4j 连接地址（如：bolt://localhost:7687）
+- `NEO4J_USER`：Neo4j 用户名
+- `NEO4J_PASSWORD`：Neo4j 密码
+- `REDIS_HOST`：Redis 主机地址
+- `REDIS_PORT`：Redis 端口
+- `REDIS_PASSWORD`：Redis 密码
+- `MYSQL_HOST`：MySQL 主机地址
+- `MYSQL_USER`：MySQL 用户名
+- `MYSQL_PASSWORD`：MySQL 密码
+- `MYSQL_DATABASE`：MySQL 数据库名
+
+日志控制：
+- `LOG_LEVEL`：日志级别（DEBUG、INFO、WARNING、ERROR，默认：INFO）
+
 ### Docker 部署
 
 构建镜像：
@@ -118,6 +135,16 @@ docker run -d \
 运行所有测试：
 ```bash
 python -m unittest discover -s tests
+```
+
+运行单个测试文件：
+```bash
+python -m unittest tests.test_allstarlink_client
+```
+
+运行特定测试：
+```bash
+python -m unittest tests.test_allstarlink_client.TestClassName.test_method_name
 ```
 
 当前测试套件：44 个测试，覆盖 clients、mappers、repositories、services、jobs 和 scanner 逻辑。
@@ -263,3 +290,41 @@ python -m unittest discover -s tests
 - `规范文档/KNOWN_LIMITATIONS.md`：当前限制
 
 当文档与源码冲突时，始终以当前源码为准（D-002）。
+
+## 故障排查
+
+### 连接问题
+
+如果应用启动失败，检查：
+1. MySQL、Neo4j、Redis 是否已启动并可连接
+2. 环境变量中的数据库连接配置是否正确
+3. 防火墙是否阻止了数据库端口
+
+### 速率限制
+
+如果频繁收到 429 错误：
+- 增加 `REQUEST_DELAY_MIN` 和 `REQUEST_DELAY_MAX`
+- 减小 `RATE_LIMIT`
+- 增加 `COOLDOWN_429` 冷却时间
+
+### Redis 队列堆积
+
+如果 Redis 队列中任务堆积：
+- 检查 worker 是否正常运行
+- 检查日志中是否有重复的错误
+- 考虑临时调整速率限制参数以加快处理
+
+### 批次号问题
+
+所有模块共享小时级批次号 `batch:hour:<YYYYMMDDHH>`。如果批次数据不一致：
+- 检查系统时间是否正确
+- 检查 Redis 中的批次注册表键是否存在
+- 查看各模块的批次状态记录
+
+### 日志调试
+
+将 `LOG_LEVEL=DEBUG` 以查看详细的请求、响应和数据处理日志。重要日志模块：
+- `link_scraper.modules.allstarlink.source.client`：AllStarLink API 请求
+- `link_scraper.modules.aredn.source.client`：AREDN API 请求
+- `link_scraper.app.scheduler`：任务调度
+- `link_scraper.task_queue`：队列操作
