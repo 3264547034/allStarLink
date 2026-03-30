@@ -9,7 +9,7 @@ from typing import Dict, Any
 
 # ==================== 数据库配置 ====================
 DB_CONFIG = {
-    'host': os.getenv('MYSQL_HOST', '121.41.230.15'),
+    'host': os.getenv('MYSQL_HOST', '47.99.202.22'),
     'user': os.getenv('MYSQL_USER', 'root'),
     'password': os.getenv('MYSQL_PASSWORD', '0595'),
     'database': os.getenv('MYSQL_DATABASE', 'allStarLink'),

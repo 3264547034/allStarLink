@@ -21,7 +21,7 @@ async def init_unique_id():
     """初始化所有节点的unique_id"""
 
     # Neo4j连接配置
-    URI = "bolt://121.41.230.15:7687"
+    URI = "bolt://47.99.202.22:7687"
     AUTH = ("neo4j", "0595")
 
     driver = AsyncGraphDatabase.driver(URI, auth=AUTH)

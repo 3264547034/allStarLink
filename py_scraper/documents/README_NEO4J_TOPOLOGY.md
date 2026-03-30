@@ -68,7 +68,7 @@ pymysql>=1.0.0
 #### Neo4j配置
 ```python
 NEO4J_CONFIG = {
-    'uri': 'bolt://121.41.230.15:7687',
+    'uri': 'bolt://47.99.202.22:7687',
     'user': 'neo4j',
     'password': '0595'
 }
@@ -77,7 +77,7 @@ NEO4J_CONFIG = {
 #### Redis配置
 ```python
 REDIS_CONFIG = {
-    'host': '121.41.230.15',
+    'host': '47.99.202.22',
     'port': 6379,
     'password': '0595',
     'db': 0
@@ -87,7 +87,7 @@ REDIS_CONFIG = {
 #### MySQL配置
 ```python
 mysql_config = {
-    'host': '121.41.230.15',
+    'host': '47.99.202.22',
     'user': 'root',
     'password': '0595',
     'database': 'allStarLink',
@@ -196,7 +196,7 @@ async def main():
 
     # 初始化MySQL配置
     mysql_config = {
-        'host': '121.41.230.15',
+        'host': '47.99.202.22',
         'user': 'root',
         'password': '0595',
         'database': 'allStarLink',

@@ -13,7 +13,7 @@ from datetime import timedelta
 # =============================================================================
 
 DB_CONFIG = {
-    'host': os.getenv('DB_HOST', '121.41.230.15'),
+    'host': os.getenv('DB_HOST', '47.99.202.22'),
     'user': os.getenv('DB_USER', 'root'),
     'password': os.getenv('DB_PASSWORD', '0595'),
     'database': os.getenv('DB_NAME', 'allStarLink'),

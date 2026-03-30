@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # 数据库配置
 DB_CONFIG = {
-    'host': '121.41.230.15',
+    'host': '47.99.202.22',
     'user': 'root',
     'password': '0595',
     'database': 'allStarLink',

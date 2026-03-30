@@ -153,18 +153,18 @@ class Settings:
 
         return cls(
             neo4j=Neo4jConfig(
-                uri=os.getenv("NEO4J_URI", "bolt://121.41.230.15:7687"),
+                uri=os.getenv("NEO4J_URI", "bolt://47.99.202.22:7687"),
                 user=os.getenv("NEO4J_USER", "neo4j"),
                 password=os.getenv("NEO4J_PASSWORD", "0595"),
             ),
             redis=RedisConfig(
-                host=os.getenv("REDIS_HOST", "121.41.230.15"),
+                host=os.getenv("REDIS_HOST", "47.99.202.22"),
                 port=int(os.getenv("REDIS_PORT", "6379")),
                 password=os.getenv("REDIS_PASSWORD", "0595"),
                 db=int(os.getenv("REDIS_DB", "0")),
             ),
             mysql=MySQLConfig(
-                host=os.getenv("MYSQL_HOST", "121.41.230.15"),
+                host=os.getenv("MYSQL_HOST", "47.99.202.22"),
                 user=os.getenv("MYSQL_USER", "root"),
                 password=os.getenv("MYSQL_PASSWORD", "0595"),
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
