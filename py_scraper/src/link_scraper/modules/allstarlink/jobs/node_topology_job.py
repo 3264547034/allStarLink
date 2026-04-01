@@ -31,16 +31,10 @@ class NodeTopologyJob:
         self._running = False
 
     async def start(self) -> None:
-        """连续运行主链任务。"""
+        """连续运行拓扑 worker，并跟踪当前批次状态。"""
 
         self._running = True
-        queue_size = await self.context.priority_queue.get_size()
-        if queue_size == 0:
-            await self.context.priority_queue.clear()
-
-        self.state.current_batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
-        if self.state.current_batch_no:
-            self.runtime.worker.set_batch_no(self.state.current_batch_no)
+        await self._sync_worker_batch_from_summary()
 
         worker_task = asyncio.create_task(self.runtime.worker.start(), name=f"{self.name}.worker")
         try:
@@ -54,47 +48,38 @@ class NodeTopologyJob:
             await asyncio.gather(worker_task, return_exceptions=True)
 
     async def run_once(self) -> None:
-        """执行一轮主链状态判断。"""
+        """同步 worker 批次，并在空闲时等待下一轮小时快照。"""
 
         queue_size = await self.context.priority_queue.get_size()
-        current_batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
         summary = await self.snapshot_repository.get_last_summary()
+        await self._sync_worker_batch_from_summary(summary)
+
         if queue_size == 0:
-            if summary and summary.batch_no == current_batch_no and summary.status == "success":
+            if (
+                summary
+                and summary.batch_no == self.state.current_batch_no
+                and summary.status == "success"
+            ):
                 logger.info(
-                    "node_topology: 当前批次已完成且队列为空，跳过重跑 batch_no=%s",
-                    current_batch_no,
+                    "node_topology: 当前批次已完成且队列为空，等待下一小时快照 batch_no=%s",
+                    self.state.current_batch_no,
                 )
                 await asyncio.sleep(self._calculate_seconds_to_next_hour())
                 return
 
-            if summary and summary.batch_no == current_batch_no and summary.status == "running":
-                await self.snapshot_repository.update_status(current_batch_no, "success")
-                logger.info(
-                    "node_topology: 当前批次队列已清空，摘要状态更新为 success 并跳过重跑 batch_no=%s",
-                    current_batch_no,
-                )
-                await asyncio.sleep(self._calculate_seconds_to_next_hour())
-                return
-
-            await self.context.priority_queue.clear()
-            await self.runtime.scanner.scan_and_update()
-            self.state.current_batch_no = self.runtime.scanner.get_current_batch_no()
-            if self.state.current_batch_no:
-                self.runtime.worker.set_batch_no(self.state.current_batch_no)
-
-            # 计算到下一个整点的休眠时间
-            sleep_seconds = self._calculate_seconds_to_next_hour()
-            next_run_time = datetime.now() + timedelta(seconds=sleep_seconds)
-            logger.info(
-                "node_topology: 本轮扫描完成，将在 %s 秒后开始新一轮（下一个整点：%s）",
-                sleep_seconds,
-                next_run_time.strftime("%Y-%m-%d %H:%M:%S")
-            )
-            await asyncio.sleep(sleep_seconds)
+            await asyncio.sleep(10)
             return
 
         await asyncio.sleep(10)
+
+    async def _sync_worker_batch_from_summary(self, summary=None) -> None:
+        summary = summary or await self.snapshot_repository.get_last_summary()
+        if not summary or summary.status != "running" or not summary.batch_no:
+            return
+
+        if summary.batch_no != self.state.current_batch_no:
+            self.state.current_batch_no = summary.batch_no
+            self.runtime.worker.set_batch_no(summary.batch_no)
 
     def _calculate_seconds_to_next_hour(self) -> int:
         """计算当前时间到下一个整点小时的秒数。

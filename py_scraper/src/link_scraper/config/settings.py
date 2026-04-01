@@ -229,11 +229,9 @@ class Settings:
                     ),
                     node_list_snapshot=TaskScheduleConfig(
                         enabled=_read_bool_env("ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED", True),
-                        mode=os.getenv("ALLSTARLINK_NODE_LIST_SNAPSHOT_MODE", "interval").strip().lower()
-                        or "interval",
-                        interval_seconds=int(
-                            os.getenv("ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS", "3600")
-                        ),
+                        mode=os.getenv("ALLSTARLINK_NODE_LIST_SNAPSHOT_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=None,
                         timeout_seconds=float(
                             os.getenv("ALLSTARLINK_NODE_LIST_SNAPSHOT_TIMEOUT_SECONDS", "0")
                         )

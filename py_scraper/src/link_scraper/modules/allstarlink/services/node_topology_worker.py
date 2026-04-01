@@ -60,6 +60,8 @@ class NodeTopologyWorker:
                 await asyncio.sleep(10)
 
     async def process_queue(self) -> None:
+        await self._sync_batch_no_from_summary()
+
         if not await self.rate_limiter.can_make_request():
             await asyncio.sleep(1)
             return
@@ -132,6 +134,17 @@ class NodeTopologyWorker:
             await self.snapshot_repository.update_status(self.current_batch_no, "success")
             self._success_marked_batch_no = self.current_batch_no
             logger.info("node_topology: 当前批次已全部完成，摘要状态更新为 success batch_no=%s", self.current_batch_no)
+
+    async def _sync_batch_no_from_summary(self) -> None:
+        if not self.snapshot_repository:
+            return
+
+        summary = await self.snapshot_repository.get_last_summary()
+        if not summary or summary.status != "running" or not summary.batch_no:
+            return
+
+        if summary.batch_no != self.current_batch_no:
+            self.set_batch_no(summary.batch_no)
 
     @staticmethod
     def _get_stats(data: Dict[str, Any] | AslNodeDetailsPayload) -> Dict[str, Any]:

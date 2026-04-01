@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 class NodeListSnapshotService:
     """抓取节点列表，并写入 Redis 最新摘要。"""
 
+    BATCH_SIZE = 500
+
     def __init__(self, context: AppContext) -> None:
         self.context = context
         self.source_components = build_source_components(
@@ -81,6 +83,9 @@ class NodeListSnapshotService:
         )
         await self.repository.save(snapshot)
 
+        await self._batch_update_mysql_link_status(nodes)
+        await self._refresh_topology_queue(nodes)
+
         if items:
             await self.repository.insert_online_list(items)
             await self.repository.update_dim_nodes_geo(items)
@@ -94,6 +99,70 @@ class NodeListSnapshotService:
             snapshot.connected_node_count,
         )
         return snapshot
+
+    async def _batch_update_mysql_link_status(self, nodes: list[dict]) -> None:
+        if not nodes:
+            return
+
+        total_nodes = len(nodes)
+        total_batches = (total_nodes + self.BATCH_SIZE - 1) // self.BATCH_SIZE
+        for index in range(0, total_nodes, self.BATCH_SIZE):
+            batch = nodes[index:index + self.BATCH_SIZE]
+            batch_num = index // self.BATCH_SIZE + 1
+            node_ids = [str(node["node_id"]) for node in batch]
+            case_when_sql = "".join(
+                f"WHEN {node['node_id']} THEN {int(node.get('link_count', 0) or 0)} "
+                for node in batch
+            )
+            query = f"""
+                UPDATE dim_nodes
+                SET current_link_count = CASE node_id
+                    {case_when_sql}
+                    ELSE current_link_count
+                END,
+                last_seen = NOW(),
+                is_active = 1
+                WHERE node_id IN ({','.join(node_ids)})
+            """
+            await self.context.relational_storage_manager.execute_query(query)
+            logger.info(
+                "node_list_snapshot: MySQL link_count updated batch=%s/%s size=%s",
+                batch_num,
+                total_batches,
+                len(batch),
+            )
+
+    async def _refresh_topology_queue(self, nodes: list[dict]) -> None:
+        valid_nodes = [
+            (int(node["node_id"]), int(node.get("link_count", 0) or 0))
+            for node in nodes
+            if int(node.get("link_count", 0) or 0) > 1
+        ]
+        if not valid_nodes:
+            await self.context.priority_queue.clear()
+            logger.info("node_list_snapshot: no nodes eligible for topology queue")
+            return
+
+        lock_acquired = await self.context.priority_queue.acquire_batch_lock()
+        if not lock_acquired:
+            raise RuntimeError("node_list_snapshot failed to acquire topology queue batch lock")
+
+        try:
+            await self.context.priority_queue.clear()
+            total_nodes = len(valid_nodes)
+            total_batches = (total_nodes + self.BATCH_SIZE - 1) // self.BATCH_SIZE
+            for index in range(0, total_nodes, self.BATCH_SIZE):
+                batch = valid_nodes[index:index + self.BATCH_SIZE]
+                batch_num = index // self.BATCH_SIZE + 1
+                added_count = await self.context.priority_queue.batch_enqueue(batch)
+                logger.info(
+                    "node_list_snapshot: topology queue refreshed batch=%s/%s added=%s",
+                    batch_num,
+                    total_batches,
+                    added_count,
+                )
+        finally:
+            await self.context.priority_queue.release_batch_lock()
 
     async def close(self) -> None:
         await self.source_components.client.close()

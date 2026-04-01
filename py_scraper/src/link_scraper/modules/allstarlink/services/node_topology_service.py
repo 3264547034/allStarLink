@@ -14,7 +14,6 @@ from ..repositories.node_topology_repository import (
 from ..repositories.node_list_snapshot_repository import NodeListSnapshotRepository
 from .node_topology_fetch_service import NodeTopologyFetchService
 from .node_topology_parse_service import NodeTopologyParseService
-from .node_topology_scanner import NodeTopologySnapshotScanner
 from .node_topology_worker import NodeTopologyWorker
 
 logger = logging.getLogger(__name__)
@@ -51,7 +50,6 @@ class NodeTopologyRuntime:
 
     source_components: SourceComponents
     repositories: NodeTopologyRepositories
-    scanner: NodeTopologySnapshotScanner
     worker: NodeTopologyWorker
 
     async def close(self) -> None:
@@ -73,14 +71,6 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     sync_service = NodeTopologySyncService(repositories)
     ods_service = NodeTopologyOdsService(repositories)
 
-    scanner = NodeTopologySnapshotScanner(
-        redis_queue=context.priority_queue,
-        mysql_manager=context.relational_storage_manager,
-        network_config=context.settings.network,
-        batch_manager=context.batch_manager,
-        source_client=source_components.client,
-        source_mapper=source_components.mapper,
-    )
     worker = NodeTopologyWorker(
         redis_queue=context.priority_queue,
         network_config=context.settings.network,
@@ -99,6 +89,5 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     return NodeTopologyRuntime(
         source_components=source_components,
         repositories=repositories,
-        scanner=scanner,
         worker=worker,
     )

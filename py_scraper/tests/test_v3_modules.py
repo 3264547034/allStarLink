@@ -11,6 +11,8 @@ from src.link_scraper.app.contracts import ScheduleSpec
 from src.link_scraper.app.scheduler import AppScheduler
 from src.link_scraper.app.task_registry import TaskRegistry
 from src.link_scraper.config.settings import Settings
+from src.link_scraper.modules.allstarlink.jobs.node_list_snapshot_job import NodeListSnapshotJob
+from src.link_scraper.modules.allstarlink.services.node_list_snapshot_service import NodeListSnapshotService
 from src.link_scraper.modules.allstarlink.module import AllStarLinkModule
 from src.link_scraper.modules.allstarlink.jobs.node_online_count_job import NodeOnlineCountJob
 from src.link_scraper.modules.allstarlink.jobs.node_topology_job import NodeTopologyJob
@@ -28,12 +30,43 @@ from src.link_scraper.utils.geo_enricher import GeoEnricher
 class FakePriorityQueue:
     def __init__(self) -> None:
         self.size = 0
+        self.tasks = []
+        self.locked = False
+        self.cleared = 0
 
     async def get_size(self):
-        return self.size
+        return self.size if self.size else len(self.tasks)
 
     async def clear(self):
+        self.tasks = []
+        self.size = 0
+        self.cleared += 1
         return None
+
+    async def acquire_batch_lock(self):
+        if self.locked:
+            return False
+        self.locked = True
+        return True
+
+    async def release_batch_lock(self):
+        self.locked = False
+        return None
+
+    async def batch_enqueue(self, batch_data):
+        self.tasks.extend(batch_data)
+        self.size = len(self.tasks)
+        return len(batch_data)
+
+    async def dequeue(self):
+        if self.locked or not self.tasks:
+            return None
+        node_id, _priority = self.tasks.pop(0)
+        self.size = len(self.tasks)
+        return node_id
+
+    async def is_batch_locked(self):
+        return self.locked
 
 
 class FakeBatchManager:
@@ -94,6 +127,7 @@ class FakeRedisClient(FakeClosable):
 class FakeMySQLManager(FakeClosable):
     def __init__(self) -> None:
         self.transactions = []
+        self.queries = []
 
     async def execute_statement(self, query, params=None):
         self.transactions.append([(query, params)])
@@ -103,6 +137,10 @@ class FakeMySQLManager(FakeClosable):
 
     async def execute_many(self, query, params_list):
         self.transactions.append([(query, params) for params in params_list])
+
+    async def execute_query(self, query):
+        self.queries.append(query)
+        return []
 
 
 class FakeCounter:
@@ -268,6 +306,57 @@ class FakeArednClient:
         return None
 
 
+class FakeAllStarLinkClient:
+    async def fetch_node_list(self):
+        return {"rows": []}
+
+    async def fetch_node_online_map(self):
+        return {"features": []}
+
+    async def close(self):
+        return None
+
+
+class FakeAllStarLinkMapper:
+    def map_node_list(self, payload):
+        return [
+            {
+                "node_id": 2105,
+                "callsign": "KJ7OMO",
+                "frequency": "443.000",
+                "tone": "100.0",
+                "location": "WA",
+                "country": "US",
+                "site_name": "Hub",
+                "affiliation": "Club",
+                "connections": 3,
+                "link_count": 3,
+                "latitude": 47.0,
+                "longitude": -122.0,
+            },
+            {
+                "node_id": 1001,
+                "callsign": "N0NODE",
+                "frequency": "146.520",
+                "tone": "",
+                "location": "OR",
+                "country": "US",
+                "site_name": "Simplex",
+                "affiliation": "",
+                "connections": 1,
+                "link_count": 1,
+                "latitude": 45.0,
+                "longitude": -123.0,
+            },
+        ]
+
+    def map_node_online_map(self, payload):
+        return {}
+
+    def attach_online_map(self, nodes, node_map):
+        return nodes
+
+
 class TestV3Modules(unittest.TestCase):
     def build_context(self) -> AppContext:
         settings = Settings.load()
@@ -380,6 +469,59 @@ class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
         await job.run_once()
 
         self.assertEqual(len(context.relational_storage_manager.transactions), 0)
+
+
+class TestAllStarLinkNodeListSnapshotJob(unittest.IsolatedAsyncioTestCase):
+    def test_calculate_seconds_to_next_hour_rounds_up_at_hour_boundary(self) -> None:
+        expected_now = datetime(2026, 3, 27, 22, 59, 58, 398000)
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return expected_now
+
+        with patch(
+            "src.link_scraper.modules.allstarlink.jobs.node_list_snapshot_job.datetime",
+            FrozenDateTime,
+        ):
+            self.assertEqual(NodeListSnapshotJob(TestV3Modules().build_context())._calculate_seconds_to_next_hour(), 2)
+
+    async def test_start_waits_until_next_hour_before_first_snapshot(self) -> None:
+        job = NodeListSnapshotJob(TestV3Modules().build_context())
+        calls = []
+
+        async def fake_sleep(seconds):
+            calls.append(seconds)
+            job._running = False
+
+        async def fake_run_once():
+            calls.append("run_once")
+
+        job._calculate_seconds_to_next_hour = lambda: 123
+        job.run_once = fake_run_once
+
+        with patch("src.link_scraper.modules.allstarlink.jobs.node_list_snapshot_job.asyncio.sleep", fake_sleep):
+            await job.start()
+
+        self.assertEqual(calls, [123])
+
+
+class TestAllStarLinkNodeListSnapshotService(unittest.IsolatedAsyncioTestCase):
+    async def test_capture_snapshot_refreshes_topology_queue_from_same_node_list(self) -> None:
+        context = TestV3Modules().build_context()
+        service = NodeListSnapshotService(context)
+        service.source_components.client = FakeAllStarLinkClient()
+        service.source_components.mapper = FakeAllStarLinkMapper()
+        service.geo_enricher = GeoEnricher(redis_client=None, resolver=lambda coords: [])
+
+        snapshot = await service.capture_snapshot()
+
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot.batch_no, "2026032010")
+        self.assertEqual(context.priority_queue.tasks, [(2105, 3)])
+        self.assertEqual(context.priority_queue.cleared, 1)
+        self.assertEqual(len(context.relational_storage_manager.queries), 1)
+        await service.close()
 
 
 class TestAllStarLinkNodeOnlineCountJob(unittest.TestCase):
