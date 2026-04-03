@@ -60,8 +60,6 @@
 4. 请求 `/v2/cluster/{id}/members`
 5. 请求 `/v2/talkgroup`
 6. 请求 `/v2/talkgroup/{id}/devices`
-7. 请求 `/v2/device/{id}`
-8. 请求 `/v2/device/{id}/profile`
 
 ### 3.3 Parser / Mapper
 

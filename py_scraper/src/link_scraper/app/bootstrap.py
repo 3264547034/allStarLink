@@ -12,6 +12,7 @@ from typing import List
 from ..config.settings import Settings
 from ..modules.allstarlink.module import AllStarLinkModule
 from ..modules.aredn.module import ArednModule
+from ..modules.brandmeister.module import BrandMeisterModule
 from .container import AppContainer
 from .contracts import SourceModule
 from .scheduler import AppScheduler
@@ -47,6 +48,10 @@ def load_modules(settings: Settings) -> List[SourceModule]:
 
         if module_name == "aredn" and settings.aredn.enabled:
             modules.append(ArednModule())
+            continue
+
+        if module_name == "brandmeister" and settings.brandmeister.enabled:
+            modules.append(BrandMeisterModule())
             continue
 
         raise ValueError(f"Unsupported source module: {module_name}")

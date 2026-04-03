@@ -61,6 +61,16 @@ class ArednSourceConfig:
 
 
 @dataclass
+class BrandmeisterSourceConfig:
+    """BrandMeister 数据源接口配置。"""
+
+    realtime_url: str
+    api_base_url: str
+    request_timeout_seconds: float
+    talkgroup_batch_size: int
+
+
+@dataclass
 class PriorityConfig:
     high: int
     normal: int
@@ -96,6 +106,15 @@ class ArednTasksConfig:
 
 
 @dataclass
+class BrandmeisterTasksConfig:
+    """BrandMeister 下各任务的配置集合。"""
+
+    device_master: TaskScheduleConfig
+    cluster: TaskScheduleConfig
+    talkgroup: TaskScheduleConfig
+
+
+@dataclass
 class SourceRuntimeConfig:
     """source 级运行配置。"""
 
@@ -120,6 +139,14 @@ class ArednRuntimeConfig(SourceRuntimeConfig):
 
 
 @dataclass
+class BrandmeisterRuntimeConfig(SourceRuntimeConfig):
+    """BrandMeister 模块配置。"""
+
+    source: BrandmeisterSourceConfig
+    tasks: BrandmeisterTasksConfig
+
+
+@dataclass
 class SchedulerConfig:
     """统一调度器配置。"""
 
@@ -137,6 +164,7 @@ class Settings:
     scheduler: SchedulerConfig
     allstarlink: AllStarLinkRuntimeConfig
     aredn: ArednRuntimeConfig
+    brandmeister: BrandmeisterRuntimeConfig
     source_name: str
     enabled_modules: tuple[str, ...]
 
@@ -147,7 +175,7 @@ class Settings:
         source_name = os.getenv("SOURCE_NAME", "allstarlink").strip().lower() or "allstarlink"
         enabled_modules = _read_enabled_modules_env(
             os.getenv("ENABLED_MODULES"),
-            fallback_modules=("allstarlink", "aredn"),
+            fallback_modules=("allstarlink", "aredn", "brandmeister"),
             fallback_source_name=source_name,
         )
 
@@ -171,13 +199,13 @@ class Settings:
                 charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
             ),
             network=NetworkRuntimeConfig(
-                rate_limit=int(os.getenv("RATE_LIMIT", "10")),
+                rate_limit=int(os.getenv("RATE_LIMIT", "120")),
                 rate_limit_window=int(os.getenv("RATE_LIMIT_WINDOW", "60")),
                 max_retries=int(os.getenv("MAX_RETRIES", "3")),
                 retry_backoff=int(os.getenv("RETRY_BACKOFF", "2")),
                 cooldown_429=int(os.getenv("COOLDOWN_429", "60")),
-                request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "4.0")),
-                request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "6.0")),
+                request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.3")),
+                request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "0.5")),
                 request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
             ),
             priority=PriorityConfig(
@@ -290,6 +318,85 @@ class Settings:
                         ),
                         max_consecutive_failures=int(
                             os.getenv("AREDN_ONLINE_SNAPSHOT_MAX_CONSECUTIVE_FAILURES", "3")
+                        ),
+                    ),
+                ),
+            ),
+            brandmeister=BrandmeisterRuntimeConfig(
+                enabled=_read_bool_env("BRANDMEISTER_ENABLED", True),
+                max_parallel_jobs=int(os.getenv("BRANDMEISTER_MAX_PARALLEL_JOBS", "3")),
+                source=BrandmeisterSourceConfig(
+                    realtime_url=os.getenv(
+                        "BRANDMEISTER_REALTIME_URL",
+                        "https://api.brandmeister.network/infoService/",
+                    ),
+                    api_base_url=os.getenv(
+                        "BRANDMEISTER_API_BASE_URL",
+                        "https://api.brandmeister.network/v2/",
+                    ),
+                    request_timeout_seconds=float(
+                        os.getenv("BRANDMEISTER_REQUEST_TIMEOUT_SECONDS", "60")
+                    ),
+                    talkgroup_batch_size=int(
+                        os.getenv("BRANDMEISTER_TALKGROUP_BATCH_SIZE", "100")
+                    ),
+                ),
+                tasks=BrandmeisterTasksConfig(
+                    device_master=TaskScheduleConfig(
+                        enabled=_read_bool_env("BRANDMEISTER_DEVICE_MASTER_ENABLED", True),
+                        mode=os.getenv("BRANDMEISTER_DEVICE_MASTER_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=int(
+                            os.getenv("BRANDMEISTER_DEVICE_MASTER_INTERVAL_SECONDS", "3600")
+                        ),
+                        timeout_seconds=float(
+                            os.getenv("BRANDMEISTER_DEVICE_MASTER_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("BRANDMEISTER_DEVICE_MASTER_COOLDOWN_SECONDS", "5")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv(
+                                "BRANDMEISTER_DEVICE_MASTER_MAX_CONSECUTIVE_FAILURES",
+                                "3",
+                            )
+                        ),
+                    ),
+                    cluster=TaskScheduleConfig(
+                        enabled=_read_bool_env("BRANDMEISTER_CLUSTER_ENABLED", True),
+                        mode=os.getenv("BRANDMEISTER_CLUSTER_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=int(
+                            os.getenv("BRANDMEISTER_CLUSTER_INTERVAL_SECONDS", "3600")
+                        ),
+                        timeout_seconds=float(
+                            os.getenv("BRANDMEISTER_CLUSTER_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("BRANDMEISTER_CLUSTER_COOLDOWN_SECONDS", "5")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv("BRANDMEISTER_CLUSTER_MAX_CONSECUTIVE_FAILURES", "3")
+                        ),
+                    ),
+                    talkgroup=TaskScheduleConfig(
+                        enabled=_read_bool_env("BRANDMEISTER_TALKGROUP_ENABLED", True),
+                        mode=os.getenv("BRANDMEISTER_TALKGROUP_MODE", "continuous").strip().lower()
+                        or "continuous",
+                        interval_seconds=int(
+                            os.getenv("BRANDMEISTER_TALKGROUP_INTERVAL_SECONDS", "3600")
+                        ),
+                        timeout_seconds=float(
+                            os.getenv("BRANDMEISTER_TALKGROUP_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("BRANDMEISTER_TALKGROUP_COOLDOWN_SECONDS", "5")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv("BRANDMEISTER_TALKGROUP_MAX_CONSECUTIVE_FAILURES", "3")
                         ),
                     ),
                 ),

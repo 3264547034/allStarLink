@@ -99,7 +99,7 @@ class TestSourceFactory(unittest.TestCase):
             os.environ.pop("ENABLED_MODULES", None)
             os.environ.pop("SOURCE_NAME", None)
             settings = Settings.load()
-            self.assertEqual(settings.enabled_modules, ("allstarlink", "aredn"))
+            self.assertEqual(settings.enabled_modules, ("allstarlink", "aredn", "brandmeister"))
         finally:
             if original_enabled is None:
                 os.environ.pop("ENABLED_MODULES", None)

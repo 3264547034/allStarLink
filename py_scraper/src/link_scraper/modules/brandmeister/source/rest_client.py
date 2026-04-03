@@ -1,0 +1,84 @@
+"""BrandMeister REST client。"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+from urllib.parse import urljoin
+
+import aiohttp
+
+from ....config.settings import BrandmeisterSourceConfig, NetworkRuntimeConfig
+
+logger = logging.getLogger(__name__)
+
+
+class BrandMeisterRestClient:
+    """抓取 BrandMeister 公开 REST API。"""
+
+    def __init__(
+        self,
+        source_config: BrandmeisterSourceConfig,
+        network_config: NetworkRuntimeConfig,
+    ) -> None:
+        self.source_config = source_config
+        self.network_config = network_config
+        self.session: aiohttp.ClientSession | None = None
+
+    async def fetch_masters(self) -> list[dict[str, Any]]:
+        payload = await self._get_json("master")
+        return payload if isinstance(payload, list) else []
+
+    async def fetch_devices_by_master(self, master_id: int) -> list[dict[str, Any]]:
+        payload = await self._get_json(f"device/byMaster/{master_id}")
+        return payload if isinstance(payload, list) else []
+
+    async def fetch_clusters(self) -> list[dict[str, Any]]:
+        payload = await self._get_json("cluster")
+        return payload if isinstance(payload, list) else []
+
+    async def fetch_talkgroups(self) -> dict[str, str]:
+        payload = await self._get_json("talkgroup")
+        if not isinstance(payload, dict):
+            return {}
+        return {str(key): str(value) for key, value in payload.items()}
+
+    async def fetch_talkgroup_devices(self, tg_id: int) -> list[dict[str, Any]]:
+        payload = await self._get_json(f"talkgroup/{tg_id}/devices")
+        return payload if isinstance(payload, list) else []
+
+    async def close(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    async def _get_json(self, path: str) -> Any:
+        url = urljoin(self.source_config.api_base_url, path)
+        session = await self._get_session()
+
+        for attempt in range(self.network_config.max_retries):
+            try:
+                async with session.get(url) as response:
+                    if response.status == 429:
+                        await asyncio.sleep(self.network_config.cooldown_429)
+                        continue
+                    response.raise_for_status()
+                    return await response.json()
+            except Exception as exc:
+                logger.warning(
+                    "brandmeister.rest: request failed path=%s attempt=%s/%s error=%s",
+                    path,
+                    attempt + 1,
+                    self.network_config.max_retries,
+                    exc,
+                )
+                if attempt < self.network_config.max_retries - 1:
+                    await asyncio.sleep(self.network_config.retry_backoff ** (attempt + 1))
+        raise RuntimeError(f"BrandMeister REST request failed: {path}")
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        if not self.session:
+            timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
+            self.session = aiohttp.ClientSession(timeout=timeout)
+        return self.session

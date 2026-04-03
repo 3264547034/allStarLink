@@ -52,8 +52,6 @@ BrandMeister 模块的目标是：
 4. `/v2/cluster/{id}/members`
 5. `/v2/talkgroup`
 6. `/v2/talkgroup/{id}/devices`
-7. `/v2/device/{id}`
-8. `/v2/device/{id}/profile`
 
 ### 3.2 网页实时在线列表通道
 
@@ -173,7 +171,7 @@ Redis 需要承担：
 
 ### 7.4 Device 国家
 
-1. 优先使用 `/v2/device` 或 `/v2/device/byMaster` 返回的地理字段增强
+1. 优先使用 `/v2/device/byMaster` 返回的地理字段增强
 2. 如缺失，可回退为地理增强结果
 
 ## 8. 地图与历史回放需求

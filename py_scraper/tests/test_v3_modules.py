@@ -24,6 +24,8 @@ from src.link_scraper.modules.aredn.jobs.online_snapshot_job import ArednOnlineS
 from src.link_scraper.modules.aredn.services.online_snapshot_service import (
     ArednOnlineSnapshotService,
 )
+from src.link_scraper.modules.brandmeister.jobs.device_master_job import BrandMeisterDeviceMasterJob
+from src.link_scraper.modules.brandmeister.module import BrandMeisterModule
 from src.link_scraper.utils.geo_enricher import GeoEnricher
 
 
@@ -405,11 +407,23 @@ class TestV3Modules(unittest.TestCase):
 
     def test_bootstrap_loads_multiple_modules(self) -> None:
         settings = Settings.load()
-        settings.enabled_modules = ("allstarlink", "aredn")
+        settings.enabled_modules = ("allstarlink", "aredn", "brandmeister")
 
         modules = load_modules(settings)
 
-        self.assertEqual([module.name for module in modules], ["allstarlink", "aredn"])
+        self.assertEqual([module.name for module in modules], ["allstarlink", "aredn", "brandmeister"])
+
+    def test_brandmeister_module_builds_jobs(self) -> None:
+        module = BrandMeisterModule()
+
+        jobs = module.build_jobs(self.build_context())
+
+        self.assertEqual(len(jobs), 3)
+        self.assertEqual([job.name for job in jobs], [
+            "brandmeister.device_master",
+            "brandmeister.cluster",
+            "brandmeister.talkgroup",
+        ])
 
 
 class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
@@ -429,14 +443,17 @@ class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(context.relational_storage_manager.transactions), 1)
         statements = context.relational_storage_manager.transactions[0]
-        self.assertEqual(len(statements), 3)
+        self.assertEqual(len(statements), 6)
         self.assertEqual(statements[0][1]["count"], 2)
+        self.assertIn("UPDATE dim_aredn_nodes_detail", statements[1][0])
         self.assertNotEqual(
             statements[0][1]["timestamp"],
             datetime.fromtimestamp(1773825010390 / 1000),
         )
-        self.assertEqual(statements[1][1]["name"], "AA2CP-Brooklyn-NY-TUN")
-        self.assertEqual(statements[2][1]["name"], "W2ABC-NODE-1")
+        self.assertEqual(statements[2][1]["name"], "AA2CP-Brooklyn-NY-TUN")
+        self.assertEqual(statements[3][1]["name"], "W2ABC-NODE-1")
+        self.assertEqual(statements[4][1]["name"], "AA2CP-Brooklyn-NY-TUN")
+        self.assertEqual(statements[5][1]["name"], "W2ABC-NODE-1")
         self.assertEqual(len(context.graph_storage_manager.write_calls), 2)
         self.assertEqual(len(context.graph_storage_manager.read_calls), 1)
         await service.close()
@@ -632,6 +649,41 @@ class TestArednGraphLinkMapping(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].src_unique_id, "AA2CP-Brooklyn-NY-TUN_2026032010")
         self.assertEqual(links[0].dst_unique_id, "W2ABC-NODE-1_2026032010")
+
+
+class TestBrandMeisterJobStartup(unittest.IsolatedAsyncioTestCase):
+    async def test_job_runs_immediately_when_current_batch_status_is_missing(self) -> None:
+        context = TestV3Modules().build_context()
+        job = BrandMeisterDeviceMasterJob(context)
+
+        action = await job._decide_next_action()
+
+        self.assertEqual(action, "resume")
+        await job.shutdown()
+
+    async def test_job_waits_for_next_hour_when_current_batch_already_succeeded(self) -> None:
+        context = TestV3Modules().build_context()
+        context.redis_client.values["bm:task:status:device_master:2026032010"] = (
+            '{"task_name":"device_master","batch_no":"2026032010","status":"SUCCESS"}'
+        )
+        job = BrandMeisterDeviceMasterJob(context)
+
+        action = await job._decide_next_action()
+
+        self.assertEqual(action, "sleep")
+        await job.shutdown()
+
+    async def test_job_continues_current_hour_when_batch_is_running(self) -> None:
+        context = TestV3Modules().build_context()
+        context.redis_client.values["bm:task:status:device_master:2026032010"] = (
+            '{"task_name":"device_master","batch_no":"2026032010","status":"RUNNING"}'
+        )
+        job = BrandMeisterDeviceMasterJob(context)
+
+        action = await job._decide_next_action()
+
+        self.assertEqual(action, "resume")
+        await job.shutdown()
 
 
 class TestAppScheduler(unittest.IsolatedAsyncioTestCase):

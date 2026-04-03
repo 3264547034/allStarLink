@@ -83,13 +83,18 @@ class RelationalStorageManager(BaseDatabaseManager):
 
     async def execute_transaction(
         self,
-        statements: list[tuple[str, Optional[dict[str, Any]]]],
+        statements: list[tuple[str, Optional[dict[str, Any]] | list[dict[str, Any]]]],
     ) -> None:
-        """在单个事务中执行多条写语句。"""
+        """在单个事务中执行多条写语句，兼容单条参数和 executemany 参数。"""
 
         try:
             with self.engine.begin() as conn:
                 for query, params in statements:
+                    if isinstance(params, list):
+                        if not params:
+                            continue
+                        conn.execute(text(query), params)
+                        continue
                     conn.execute(text(query), params or {})
         except Exception as exc:
             logger.error("执行事务失败: %s", exc)
