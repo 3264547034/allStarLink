@@ -5,6 +5,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..models.record import (
+    ArednDimDetailRecord,
     ArednGraphLinkRecord,
     ArednGraphNodeRecord,
     ArednOnlineCountRecord,
@@ -39,6 +40,7 @@ class ArednOnlineSnapshotRepository:
         self,
         count_record: ArednOnlineCountRecord,
         detail_records: list[ArednOnlineDetailRecord],
+        dim_records: list[ArednDimDetailRecord],
     ) -> None:
         statements: list[tuple[str, dict]] = [
             (
@@ -54,6 +56,16 @@ class ArednOnlineSnapshotRepository:
                 },
             )
         ]
+
+        statements.append(
+            (
+                """
+                UPDATE dim_aredn_nodes_detail
+                SET online = 0
+                """,
+                {},
+            )
+        )
 
         for record in detail_records:
             if not record.validate():
@@ -89,10 +101,114 @@ class ArednOnlineSnapshotRepository:
                 )
             )
 
+        for record in dim_records:
+            if not record.validate():
+                continue
+            statements.append(
+                (
+                    """
+                    INSERT INTO dim_aredn_nodes_detail
+                    (name, callsign, online, lat, lon, mlat, mlon, gridsquare, country, continent, city,
+                     lastseen, firstseen, device_model, board_id, hardware,
+                     firmware_mfg, firmware_version, mesh_gateway, mesh_supernode,
+                     description, active_tunnel_count, legacy_tunnel_count,
+                     wireguard_tunnel_count, rf_status, rf_mode, uptime,
+                     dtdlink_ip, freememory, node_details, tunnels, meshrf,
+                     sysinfo, interfaces, batch_no)
+                    VALUES
+                    (:name, :callsign, :online, :lat, :lon, :mlat, :mlon, :gridsquare, :country, :continent, :city,
+                     :lastseen, :firstseen, :device_model, :board_id, :hardware,
+                     :firmware_mfg, :firmware_version, :mesh_gateway, :mesh_supernode,
+                     :description, :active_tunnel_count, :legacy_tunnel_count,
+                     :wireguard_tunnel_count, :rf_status, :rf_mode, :uptime,
+                     :dtdlink_ip, :freememory, :node_details, :tunnels, :meshrf,
+                     :sysinfo, :interfaces, :batch_no)
+                    ON DUPLICATE KEY UPDATE
+                     callsign = VALUES(callsign),
+                     online = VALUES(online),
+                     lat = VALUES(lat),
+                     lon = VALUES(lon),
+                     mlat = VALUES(mlat),
+                     mlon = VALUES(mlon),
+                     gridsquare = VALUES(gridsquare),
+                     country = VALUES(country),
+                     continent = VALUES(continent),
+                     city = VALUES(city),
+                     lastseen = VALUES(lastseen),
+                     firstseen = CASE
+                         WHEN VALUES(firstseen) IS NULL THEN firstseen
+                         WHEN firstseen IS NULL THEN VALUES(firstseen)
+                         ELSE LEAST(firstseen, VALUES(firstseen))
+                     END,
+                     device_model = VALUES(device_model),
+                     board_id = VALUES(board_id),
+                     hardware = VALUES(hardware),
+                     firmware_mfg = VALUES(firmware_mfg),
+                     firmware_version = VALUES(firmware_version),
+                     mesh_gateway = VALUES(mesh_gateway),
+                     mesh_supernode = VALUES(mesh_supernode),
+                     description = VALUES(description),
+                     active_tunnel_count = VALUES(active_tunnel_count),
+                     legacy_tunnel_count = VALUES(legacy_tunnel_count),
+                     wireguard_tunnel_count = VALUES(wireguard_tunnel_count),
+                     rf_status = VALUES(rf_status),
+                     rf_mode = VALUES(rf_mode),
+                     uptime = VALUES(uptime),
+                     dtdlink_ip = VALUES(dtdlink_ip),
+                     freememory = VALUES(freememory),
+                     node_details = VALUES(node_details),
+                     tunnels = VALUES(tunnels),
+                     meshrf = VALUES(meshrf),
+                     sysinfo = VALUES(sysinfo),
+                     interfaces = VALUES(interfaces),
+                     batch_no = VALUES(batch_no),
+                     update_time = CURRENT_TIMESTAMP
+                    """,
+                    {
+                        "name": record.name,
+                        "callsign": record.callsign,
+                        "online": record.online,
+                        "lat": record.lat,
+                        "lon": record.lon,
+                        "mlat": record.mlat,
+                        "mlon": record.mlon,
+                        "gridsquare": record.gridsquare,
+                        "country": record.country,
+                        "continent": record.continent,
+                        "city": record.city,
+                        "lastseen": record.lastseen,
+                        "firstseen": record.firstseen,
+                        "device_model": record.device_model,
+                        "board_id": record.board_id,
+                        "hardware": record.hardware,
+                        "firmware_mfg": record.firmware_mfg,
+                        "firmware_version": record.firmware_version,
+                        "mesh_gateway": record.mesh_gateway,
+                        "mesh_supernode": record.mesh_supernode,
+                        "description": record.description,
+                        "active_tunnel_count": record.active_tunnel_count,
+                        "legacy_tunnel_count": record.legacy_tunnel_count,
+                        "wireguard_tunnel_count": record.wireguard_tunnel_count,
+                        "rf_status": record.rf_status,
+                        "rf_mode": record.rf_mode,
+                        "uptime": record.uptime,
+                        "dtdlink_ip": record.dtdlink_ip,
+                        "freememory": record.freememory,
+                        "node_details": json.dumps(record.node_details, ensure_ascii=True),
+                        "tunnels": json.dumps(record.tunnels, ensure_ascii=True),
+                        "meshrf": json.dumps(record.meshrf, ensure_ascii=True),
+                        "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True),
+                        "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
+                        "batch_no": record.batch_no,
+                    },
+                )
+            )
+
         await self.mysql_manager.execute_transaction(statements)
         logger.info(
-            "aredn.online_snapshot: MySQL 快照写入完成 count=1 details=%s",
+            "aredn.online_snapshot: MySQL 快照写入完成 count=1 details=%s dim=%s",
             len(detail_records),
+            len(dim_records),
         )
 
     async def replace_graph_snapshot(

@@ -12,7 +12,8 @@
 2. 基于 `https://worldmap.arednmesh.org/data/out.json` 实现在线快照抓取
 3. 建立单任务整点执行链路
 4. 写入 MySQL 在线数量表与在线详情表
-5. 同步写入 Neo4j 节点与连接关系
+5. upsert 写入 `dim_aredn_nodes_detail`
+6. 同步写入 Neo4j 节点与连接关系
 6. 加入 Redis 运行锁与批次状态记录
 
 ## 2. 已完成内容
@@ -58,7 +59,8 @@
 6. 在线节点数统计
 7. 地理增强
 8. MySQL 事务写入
-9. Neo4j 图快照同步
+9. AREDN DIM 当前态 upsert
+10. Neo4j 图快照同步
 
 核心文件：
 
@@ -75,15 +77,24 @@
 
 1. MySQL 写入 `ods_aredn_node_online_count`
 2. MySQL 追加写入 `ods_aredn_node_online_details`
-3. Neo4j 写入 AREDN 节点
-4. Neo4j 写入 `CONNECTED_TO` 关系
+3. MySQL upsert 写入 `dim_aredn_nodes_detail`
+4. Neo4j 写入 AREDN 节点
+5. Neo4j 写入 `CONNECTED_TO` 关系
 
 当前策略：
 
-1. MySQL `count + detail` 走单库事务
+1. MySQL `count + ods detail + dim upsert` 走单库事务
 2. `ods_aredn_node_online_details` 按批次全量追加
-3. `ods_aredn_node_online_count.timestamp` 使用本地抓取时间
-4. Neo4j 走独立幂等写并保留多批次图快照
+3. `dim_aredn_nodes_detail` 保存节点最新态
+4. `ods_aredn_node_online_count.timestamp` 使用本地抓取时间
+5. Neo4j 走独立幂等写并保留多批次图快照
+
+补充说明：
+
+1. DIM 层当前采用 `name` 作为业务唯一键做 upsert
+2. `firstseen` 在 upsert 时保留更早值
+3. `dtdlink_ip` 取自 `interfaces` 中 `name=br-dtdlink` 的 `ip`
+4. 原始 `node_details/tunnels/meshrf/sysinfo/interfaces` JSON 在 DIM 中继续保留
 
 ### 2.5 Redis 锁与状态
 

@@ -100,7 +100,8 @@ src/link_scraper/modules/aredn/
 5. 对节点做地理增强
 6. 获取当前 `batch_no`
 7. 写入 `ods_aredn_node_online_details`
-8. 同步写入 Neo4j 节点与关系
+8. upsert 写入 `dim_aredn_nodes_detail`
+9. 同步写入 Neo4j 节点与关系
 
 ### 4.2 执行方式
 
@@ -277,8 +278,9 @@ Redis 主要承担两类职责：
 
 1. `ArednOnlineDetailRecord`
 2. `ArednOnlineCountRecord`
-3. `ArednGraphNodeRecord`
-4. `ArednGraphLinkRecord`
+3. `ArednDimDetailRecord`
+4. `ArednGraphNodeRecord`
+5. `ArednGraphLinkRecord`
 
 ## 9. 业务规则
 
@@ -376,6 +378,79 @@ AREDN 图节点主坐标优先采用：
 14. `lastseen`
 15. `firstseen`
 16. `batch_no`
+
+### 10.3 AREDN DIM 当前态明细表
+
+表：
+
+- `dim_aredn_nodes_detail`
+
+用途：
+
+1. 保存每个 AREDN 节点的最新状态
+2. 供节点列表、节点画像、设备画像、基础检索直接查询
+3. 保留核心结构化字段，同时保留原始 JSON 便于追溯和后续扩展
+
+主键与唯一键建议：
+
+1. 自增主键 `id`
+2. 业务唯一键 `name`
+3. 依赖 `UNIQUE KEY uk_name (name)` 支撑 upsert
+
+写入策略：
+
+1. 同一批次先插入 `ods_aredn_node_online_count`
+2. 同一批次追加写入 `ods_aredn_node_online_details`
+3. 同一批次对 `dim_aredn_nodes_detail` 执行 `INSERT ... ON DUPLICATE KEY UPDATE`
+4. `ods + dim` 共享同一个 MySQL 本地事务
+5. `firstseen` 在 upsert 时保留更早值，不被较新的批次覆盖
+
+DIM 建议字段：
+
+1. `name`
+2. `callsign`
+3. `lat`
+4. `lon`
+5. `mlat`
+6. `mlon`
+7. `gridsquare`
+8. `lastseen`
+9. `firstseen`
+10. `device_model`
+11. `board_id`
+12. `hardware`
+13. `firmware_mfg`
+14. `firmware_version`
+15. `mesh_gateway`
+16. `mesh_supernode`
+17. `description`
+18. `active_tunnel_count`
+19. `legacy_tunnel_count`
+20. `wireguard_tunnel_count`
+21. `rf_status`
+22. `rf_mode`
+23. `uptime`
+24. `dtdlink_ip`
+25. `freememory`
+26. `node_details`
+27. `tunnels`
+28. `meshrf`
+29. `sysinfo`
+30. `interfaces`
+31. `batch_no`
+
+字段抽取规则：
+
+1. `dtdlink_ip` 取 `interfaces[].name = br-dtdlink` 对应的 `ip`
+2. `mesh_gateway` 与 `mesh_supernode` 在写 DIM 前统一清洗为 `0/1`
+3. `description`、`rf_mode`、`freememory` 等可缺失字段允许为 `NULL`
+4. 原始 JSON 保留在 DIM，用于问题排查和后续补充拆字段
+
+当前约束说明：
+
+1. `dtdlink_ip` 表示 `br-dtdlink` 接口 IP，不等价于节点唯一主 IP
+2. 不是所有节点都有 `br-dtdlink`
+3. `interfaces` 在部分节点上可能为空数组，因此 `dtdlink_ip` 允许为空
 
 ## 11. Neo4j 设计
 

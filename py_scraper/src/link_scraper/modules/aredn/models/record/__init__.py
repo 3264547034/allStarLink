@@ -35,6 +35,48 @@ class ArednOnlineDetailRecord:
 
 
 @dataclass
+class ArednDimDetailRecord:
+    name: str
+    callsign: str
+    online: int
+    lat: float | None
+    lon: float | None
+    mlat: float | None
+    mlon: float | None
+    gridsquare: str
+    country: str | None
+    continent: str | None
+    city: str | None
+    lastseen: int | None
+    firstseen: int | None
+    device_model: str | None
+    board_id: str | None
+    hardware: str | None
+    firmware_mfg: str | None
+    firmware_version: str | None
+    mesh_gateway: int | None
+    mesh_supernode: int | None
+    description: str | None
+    active_tunnel_count: int | None
+    legacy_tunnel_count: int | None
+    wireguard_tunnel_count: int | None
+    rf_status: str | None
+    rf_mode: str | None
+    uptime: str | None
+    dtdlink_ip: str | None
+    freememory: str | None
+    node_details: dict[str, Any]
+    tunnels: dict[str, Any]
+    meshrf: dict[str, Any]
+    sysinfo: dict[str, Any]
+    interfaces: list[dict[str, Any]]
+    batch_no: int
+
+    def validate(self) -> bool:
+        return bool(self.name)
+
+
+@dataclass
 class ArednGraphNodeRecord:
     unique_id: str
     active: bool
@@ -66,6 +108,7 @@ class ArednGraphLinkRecord:
 __all__ = [
     "ArednOnlineCountRecord",
     "ArednOnlineDetailRecord",
+    "ArednDimDetailRecord",
     "ArednGraphNodeRecord",
     "ArednGraphLinkRecord",
 ]

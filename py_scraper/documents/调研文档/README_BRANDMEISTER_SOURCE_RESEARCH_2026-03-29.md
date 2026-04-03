@@ -1,4 +1,4 @@
-# BrandMeister 关键 API 调研笔记
+﻿# BrandMeister 关键 API 调研笔记
 
 更新时间：
 
@@ -55,53 +55,58 @@ BrandMeister 网页中的 `Repeaters`、`Hotspots`、`Terminals` 不是通过普
 
 - 当前在线数量：`7953`
 
-单条样例：
+单条样例（脚本归一化输出）：
 
 ```json
 {
-  "instance": 2503,
-  "banner": "7b6b81f2-3699-45a3-bdbe-a1790349c625",
-  "type": "MMDVM Host",
-  "number": 250015,
-  "name": "UA0LMC",
+  "number": 208072,
+  "callsign": "F1ZJC",
   "hardware": "MMDVM",
   "firmware": "20240210_PS4",
-  "frequency1": 439.2,
-  "frequency2": 431.6,
-  "color": 1,
-  "link": 3,
-  "extra": "..."
+  "tx": 430.375,
+  "rx": 439.775,
+  "colorcode": 1,
+  "status": 3,
+  "statusText": "Slot 1 & 2 linked",
+  "master": "2082",
+  "type": "MMDVM Host",
+  "banner": "51b33035-2a9d-4eb4-a6d8-115686a6222a",
+  "instance": 2082,
+  "extra": "F1ZJC   439775000430375000200149.0117002.239300010St Leu la Foret, JN1France             3http://www.mw0mwz.co.uk/pi-star/                                                                                            20240210_PS4                            MMDVM                                   "
 }
 ```
 
 字段含义：
-
-- `instance`
-  - 当前记录所属实例，通常与 `master` 编号一致
-- `banner`
-  - 设备实例的内部标识或会话标识
-- `type`
-  - 接入类型，如 `MMDVM Host`
 - `number`
   - 设备 `DMR ID`
-- `name`
+- `callsign`
   - 设备呼号
 - `hardware`
   - 硬件类别
 - `firmware`
   - 固件版本
-- `frequency1`
+- `tx`
   - 发射频率
-- `frequency2`
+- `rx`
   - 接收频率
-- `color`
+- `colorcode`
   - DMR 颜色码
-- `link`
-  - 链接状态码
+- `status`
+  - 归一化后的链接状态码，对应原始 `link`
+- `statusText`
+  - 状态码的人类可读描述
+- `master`
+  - 当前记录所属主服务器编号
+- `type`
+  - 接入类型，如 `MMDVM Host`
+- `banner`
+  - 设备实例的内部标识或会话标识
+- `instance`
+  - 当前记录所属实例，通常与 `master` 编号一致
 - `extra`
   - 拼接式扩展文本，内部混合了位置、URL、固件等附加信息，当前不建议直接作为结构化字段使用
 
-`link` 枚举（当前实测）：
+`status / statusText` 枚举（当前实测）：
 
 - `0` = `Not linked`
 - `1` = `Slot 1 linked`
@@ -128,29 +133,34 @@ BrandMeister 网页中的 `Repeaters`、`Hotspots`、`Terminals` 不是通过普
 
 - 当前在线数量：`20723`
 
-单条样例：
+单条样例（脚本归一化输出）：
 
 ```json
 {
-  "instance": 2503,
-  "banner": "efc2d9d3-0000-0000-0000-000000000000",
-  "type": "MMDVM Host",
-  "number": 2500066,
-  "name": "R0SAS",
-  "hardware": "MMDVM_MMDVM_HS_Hat",
-  "firmware": "20240210_PS4",
-  "frequency1": 438.1,
-  "frequency2": 438.1,
-  "color": 1,
-  "link": 4,
-  "extra": "..."
+  "number": 2065030,
+  "callsign": "ON8YY",
+  "hardware": "openSPOT2 v1.0",
+  "firmware": "0087",
+  "tx": 434.5,
+  "rx": 434.5,
+  "colorcode": 1,
+  "status": 4,
+  "statusText": "Linked in DMO mode",
+  "master": "2082",
+  "type": "Homebrew Repeater",
+  "banner": "fb74bb44-bece-4ad3-a4d8-5f106e24c8d5",
+  "instance": 2082,
+  "extra": "001f82864345000004345000001301+050.687+0004.375000waterloo            SharkRF openSPOT2   https://sharkrf.com/                                                                                                        0087                                    openSPOT2 v1.0                          "
 }
 ```
 
 字段含义：
-
-- 字段结构与 `Repeaters` 相同
-- 关键区别在于前端仅保留 `link == 4` 的记录，因此这批数据更接近热点设备/DMO 模式设备集合
+- 字段结构与 `Repeaters` 相同，使用相同的归一化输出字段
+- `status = 4`
+  - 表示当前记录处于 `DMO` 模式
+- `statusText = Linked in DMO mode`
+  - 对应 `status = 4` 的可读描述
+- 关键区别在于前端仅保留原始 `link == 4` 的记录，因此这批数据更接近热点设备/DMO 模式设备集合
 
 #### 2.1.3 Terminals 在线列表
 
@@ -169,14 +179,15 @@ BrandMeister 网页中的 `Repeaters`、`Hotspots`、`Terminals` 不是通过普
 
 - 当前在线数量：`436`
 
-单条样例：
+单条样例（脚本归一化输出）：
 
 ```json
 {
-  "number": 3022368,
-  "name": "VE2DJE",
-  "type": "Open DMR Terminal",
-  "agent": "STFU_0.3.4 Linux x86_64"
+  "number": 5052866,
+  "callsign": "VK2QL",
+  "type": "Hytera HyTalk/RoIP",
+  "agent": "GT-I9505",
+  "master": "5051"
 }
 ```
 
@@ -184,14 +195,14 @@ BrandMeister 网页中的 `Repeaters`、`Hotspots`、`Terminals` 不是通过普
 
 - `number`
   - 终端 `DMR ID`
-- `name`
+- `callsign`
   - 终端名称或呼号
 - `type`
-  - 终端类型，如 `Open DMR Terminal`
+  - 终端类型，如 `Hytera HyTalk/RoIP`
 - `agent`
   - 终端客户端或代理标识，常包含软件名、版本和运行平台
 - `master`
-  - 外层分组中的 `master` 字段表示当前接入的主服务器
+  - 外层分组中的 `master` 字段，表示当前接入的主服务器
 
 说明：
 
@@ -456,7 +467,11 @@ BrandMeister 网页中的 `Repeaters`、`Hotspots`、`Terminals` 不是通过普
 说明：
 
 - 当前文档保留该接口作为主服务器主档入口
-- 具体返回字段需在接入实现阶段按实抓样本补充
+{
+        "id": 2022, master_id
+        "country": "GR", 国家代码
+        "address": "185.4.134.95" ip地址
+    },
 
 ### 2.7 Master 下挂设备列表
 

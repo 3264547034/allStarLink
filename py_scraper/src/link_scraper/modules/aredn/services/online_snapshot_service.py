@@ -43,12 +43,14 @@ class ArednOnlineSnapshotService:
         await self._enrich_nodes(nodes)
 
         detail_records = [ArednRecordMapper.map_detail(node) for node in nodes]
+        dim_records = [ArednRecordMapper.map_dim_detail(node) for node in nodes]
         graph_nodes = [ArednRecordMapper.map_graph_node(node) for node in nodes]
         graph_links = ArednRecordMapper.map_graph_links(nodes)
 
         await self.repository.persist_mysql_snapshot(
             ArednRecordMapper.map_online_count(count),
             detail_records,
+            dim_records,
         )
         await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
         logger.info(

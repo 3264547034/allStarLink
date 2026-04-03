@@ -124,8 +124,9 @@
 需要完成：
 
 1. 插入 `ods_aredn_node_online_count`
-2. upsert `ods_aredn_node_online_details`
-3. count + detail 写入放入 MySQL 局部事务
+2. 插入 `ods_aredn_node_online_details`
+3. upsert `dim_aredn_nodes_detail`
+4. count + ods detail + dim 写入放入 MySQL 局部事务
 
 ### 6.2 Neo4j
 
@@ -146,6 +147,13 @@
 5. 调 repository 写入 MySQL
 6. 调 repository 写入 Neo4j
 7. 更新 Redis 状态
+
+当前已补充实现：
+
+1. `domain -> dim record`
+2. `interfaces` 中提取 `br-dtdlink` 对应 `dtdlink_ip`
+3. `mesh_gateway` / `mesh_supernode` 统一清洗为 `0/1`
+4. `dim_aredn_nodes_detail` 采用 `name` 唯一键 upsert 当前态
 
 ## 8. Job 实现
 

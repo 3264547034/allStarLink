@@ -5,6 +5,7 @@ import logging
 
 from ..models.domain import ArednNodeSnapshot, ArednOnlineCount
 from ..models.record import (
+    ArednDimDetailRecord,
     ArednGraphLinkRecord,
     ArednGraphNodeRecord,
     ArednOnlineCountRecord,
@@ -42,6 +43,52 @@ class ArednRecordMapper:
             link_info=node.link_info,
             lastseen=node.lastseen,
             firstseen=node.firstseen,
+            batch_no=int(node.batch_no),
+        )
+
+    @staticmethod
+    def map_dim_detail(node: ArednNodeSnapshot) -> ArednDimDetailRecord:
+        node_details = node.node_details or {}
+        tunnels = node.tunnels or {}
+        meshrf = node.meshrf or {}
+        sysinfo = node.sysinfo or {}
+        interfaces = node.interfaces or []
+
+        return ArednDimDetailRecord(
+            name=node.name,
+            callsign=node.callsign,
+            online=1,
+            lat=node.lat,
+            lon=node.lon,
+            mlat=node.mlat,
+            mlon=node.mlon,
+            gridsquare=node.gridsquare,
+            country=ArednRecordMapper._as_text(node.country),
+            continent=ArednRecordMapper._as_text(node.continent),
+            city=ArednRecordMapper._as_text(node.city),
+            lastseen=node.lastseen,
+            firstseen=node.firstseen,
+            device_model=ArednRecordMapper._as_text(node_details.get("model")),
+            board_id=ArednRecordMapper._as_text(node_details.get("board_id")),
+            hardware=ArednRecordMapper._as_text(node_details.get("hardware")),
+            firmware_mfg=ArednRecordMapper._as_text(node_details.get("firmware_mfg")),
+            firmware_version=ArednRecordMapper._as_text(node_details.get("firmware_version")),
+            mesh_gateway=ArednRecordMapper._as_bool_int(node_details.get("mesh_gateway")),
+            mesh_supernode=ArednRecordMapper._as_bool_int(node_details.get("mesh_supernode")),
+            description=ArednRecordMapper._as_text(node_details.get("description")),
+            active_tunnel_count=ArednRecordMapper._as_int(tunnels.get("active_tunnel_count")),
+            legacy_tunnel_count=ArednRecordMapper._as_int(tunnels.get("legacy_tunnel_count")),
+            wireguard_tunnel_count=ArednRecordMapper._as_int(tunnels.get("wireguard_tunnel_count")),
+            rf_status=ArednRecordMapper._as_text(meshrf.get("status")),
+            rf_mode=ArednRecordMapper._as_text(meshrf.get("mode")),
+            uptime=ArednRecordMapper._as_text(sysinfo.get("uptime")),
+            dtdlink_ip=ArednRecordMapper._extract_interface_ip(interfaces, "br-dtdlink"),
+            freememory=ArednRecordMapper._as_text(sysinfo.get("freememory")),
+            node_details=node_details,
+            tunnels=tunnels,
+            meshrf=meshrf,
+            sysinfo=sysinfo,
+            interfaces=interfaces,
             batch_no=int(node.batch_no),
         )
 
@@ -121,6 +168,44 @@ class ArednRecordMapper:
         if normalized.endswith(".local.mesh"):
             normalized = normalized[: -len(".local.mesh")]
         return normalized
+
+    @staticmethod
+    def _extract_interface_ip(interfaces: list[dict[str, object]], interface_name: str) -> str | None:
+        for interface in interfaces:
+            if interface.get("name") != interface_name:
+                continue
+            value = interface.get("ip")
+            return ArednRecordMapper._as_text(value)
+        return None
+
+    @staticmethod
+    def _as_text(value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @staticmethod
+    def _as_int(value: object) -> int | None:
+        if value is None or value == "":
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _as_bool_int(value: object) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            return int(value)
+        normalized = str(value).strip().lower()
+        if normalized in {"1", "true", "yes", "y", "on"}:
+            return 1
+        if normalized in {"0", "false", "no", "n", "off"}:
+            return 0
+        return None
 
 
 __all__ = ["ArednRecordMapper"]

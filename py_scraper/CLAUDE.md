@@ -1,330 +1,372 @@
 # CLAUDE.md
 
-本文件为 Claude Code (claude.ai/code) 在此代码仓库中工作时提供指导。
+本文件用于说明 `py_scraper` 当前源码结构与开发约定。若文档与 `src/link_scraper/` 实际实现冲突，以源码为准。
 
 ## 项目概述
 
-这是一个基于 Python 的链路数据爬虫项目，采用模块化架构设计以支持多数据源。当前已接入 AllStarLink 和 AREDN，项目通过 ETL 流程处理后存储到 MySQL、Neo4j（图数据库）和 Redis。
+这是一个基于 Python 的链路数据采集项目，当前采用 V3 模块化架构，已接入两个数据源模块：
 
-**当前状态**：项目已完成 V3 重构（2026-03-14），从单体结构演进为模块化、数据源无关的架构。
+1. `allstarlink`
+2. `aredn`
+
+系统运行时依赖：
+
+1. MySQL
+2. Neo4j
+3. Redis
+
+`scraperV1/` 为旧实现，仅供参考；当前生产代码以 `src/link_scraper/` 为准。
+
+## 当前源码目录
+
+```text
+src/link_scraper/
+├── app/                     # 启动、容器、上下文、任务注册、调度器
+├── config/                  # 全局配置与环境变量加载
+├── database/                # MySQL / Neo4j 基础连接管理
+├── modules/
+│   ├── allstarlink/         # AllStarLink 模块
+│   └── aredn/               # AREDN 模块
+├── sources/                 # source 组件工厂
+├── task_queue/              # Redis 优先级队列
+└── utils/                   # BatchManager、GeoEnricher、RateLimiter、Logger
+```
+
+AREDN 模块当前结构：
+
+```text
+src/link_scraper/modules/aredn/
+├── jobs/                    # online_snapshot_job.py
+├── schedules/               # online_snapshot_schedule.py
+├── services/                # online_snapshot_service.py
+├── repositories/            # online_snapshot_repository.py
+├── source/                  # client / parser / mapper
+├── models/                  # payload / domain / record
+├── mappers/                 # domain -> record 映射
+├── utils/                   # callsign 提取等辅助工具
+└── module.py                # 模块注册入口
+```
 
 ## 核心架构原则
 
-1. **主实现代码**：所有当前生产代码位于 `src/link_scraper/`。`scraperV1/` 中的遗留代码仅供历史参考，不应作为开发依据。
-2. **模块化设计**：每个数据源（如 AllStarLink）是一个自包含的模块，拥有独立的 jobs、services、repositories、models 和 source adapters。
-3. **精简全局框架**：全局层（`app/`、`config/`、`database/`）只提供共享的运行时能力——启动引导、调度和数据库连接。
-4. **数据源独立性**：框架设计支持多个链路数据源，当前已落地 `allstarlink` 和 `aredn` 两个模块。
+1. 生产实现只看 `src/link_scraper/`。
+2. 每个数据源模块自包含 `jobs / schedules / services / repositories / source / models`。
+3. 全局层只负责通用运行时能力，不承载数据源特有逻辑。
+4. 优先保留 ODS 原始数据，再抽取 DIM 当前态。
+5. 当值未知时写 `NULL`，不要伪造 `0`。
 
-## 目录结构
+## 启动方式
 
-```
-src/link_scraper/
-├── app/                 # 应用框架（启动、容器、调度器）
-├── config/              # 全局运行配置
-├── database/            # 数据库连接管理器（MySQL、Neo4j）
-├── modules/
-│   ├── allstarlink/     # AllStarLink 模块（已完整实现）
-│   │   ├── jobs/        # 任务实现
-│   │   ├── schedules/   # 任务调度配置
-│   │   ├── services/    # 业务逻辑（抓取、解析、worker、scanner）
-│   │   ├── repositories/# 数据持久化层
-│   │   ├── source/      # AllStarLink 的 API 客户端、解析器、映射器
-│   │   ├── models/      # payload、domain、record 模型
-│   │   └── module.py    # 模块注册
-│   └── aredn/           # AREDN 模块（已实现）
-├── task_queue/          # 基于 Redis 的优先级队列
-└── utils/               # 共享工具（logger、rate_limiter、batch_manager）
-```
-
-## 运行应用
-
-### 安装依赖
+安装依赖：
 
 ```bash
 pip install -r requirements_neo4j.txt
 ```
 
-### 运行爬虫
+运行项目：
 
 ```bash
 cd src
 python -m link_scraper.main [rate_limit] [delay_max] [delay_min] [cooldown]
 ```
 
-参数（全部可选）：
-- `rate_limit`：每分钟请求数（默认从环境变量 `RATE_LIMIT=10` 读取）
-- `delay_max`：请求间最大延迟秒数（默认从环境变量 `REQUEST_DELAY_MAX=6.0` 读取）
-- `delay_min`：请求间最小延迟秒数（默认从环境变量 `REQUEST_DELAY_MIN=4.0` 读取）
-- `cooldown`：遇到速率限制时的冷却时间（默认从环境变量 `COOLDOWN_429=60` 读取）
+参数均可选，默认从环境变量读取。
 
-示例：
-```bash
-python -m link_scraper.main 10 6.0 4.0 60
-```
+## 关键环境变量
 
-### 环境变量
+网络与限流：
 
-可通过环境变量覆盖配置：
+1. `RATE_LIMIT`
+2. `REQUEST_DELAY_MIN`
+3. `REQUEST_DELAY_MAX`
+4. `COOLDOWN_429`
 
-**网络/速率限制：**
-- `RATE_LIMIT`：每分钟请求数（默认：10）
-- `REQUEST_DELAY_MIN`：请求间最小延迟秒数（默认：4.0）
-- `REQUEST_DELAY_MAX`：请求间最大延迟秒数（默认：6.0）
-- `COOLDOWN_429`：收到 429 速率限制时的冷却时间（默认：60）
+调度器：
 
-**调度器：**
-- `SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS`：优雅关闭超时时间（默认：30）
-- `SCHEDULER_MAX_TOTAL_JOBS`：最大并发任务数（默认：10）
-- `ENABLED_MODULES`：启用的模块列表，逗号分隔（默认：`allstarlink,aredn`）
+1. `SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS`
+2. `SCHEDULER_MAX_TOTAL_JOBS`
+3. `ENABLED_MODULES`
 
-**AllStarLink 模块：**
-- `ALLSTARLINK_ENABLED`：启用 AllStarLink 模块（默认：true）
-- `ALLSTARLINK_MAX_PARALLEL_JOBS`：AllStarLink 内最大并行任务数（默认：2）
-- `ALLSTARLINK_NODE_TOPOLOGY_ENABLED`：启用拓扑爬取（默认：true）
-- `ALLSTARLINK_NODE_TOPOLOGY_MODE`：模式 "continuous" 或 "interval"（默认：continuous）
-- `ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED`：启用列表快照（默认：true）
-- `ALLSTARLINK_NODE_LIST_SNAPSHOT_MODE`：模式 "continuous" 或 "interval"（默认：interval）
-- `ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS`：快照间隔秒数（默认：3600）
+数据库：
 
-**AREDN 模块：**
-- `AREDN_ENABLED`：启用 AREDN 模块（默认：true）
-- `AREDN_ONLINE_JSON_URL`：AREDN worldmap 聚合快照地址
-- `AREDN_REQUEST_TIMEOUT_SECONDS`：AREDN 聚合接口请求超时（默认：600）
-- `AREDN_ONLINE_SNAPSHOT_ENABLED`：启用 AREDN 快照任务（默认：true）
-- `AREDN_ONLINE_SNAPSHOT_MODE`：模式 "continuous"（默认）
-- `AREDN_ONLINE_SNAPSHOT_INTERVAL_SECONDS`：整点快照间隔秒数（默认：3600）
-- `AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS`：任务失败后的冷却时间
+1. `MYSQL_HOST`
+2. `MYSQL_USER`
+3. `MYSQL_PASSWORD`
+4. `MYSQL_DATABASE`
+5. `NEO4J_URI`
+6. `NEO4J_USER`
+7. `NEO4J_PASSWORD`
+8. `REDIS_HOST`
+9. `REDIS_PORT`
+10. `REDIS_PASSWORD`
 
-### 环境配置
+AREDN 相关：
 
-数据库连接必需的环境变量：
-- `NEO4J_URI`：Neo4j 连接地址（如：bolt://localhost:7687）
-- `NEO4J_USER`：Neo4j 用户名
-- `NEO4J_PASSWORD`：Neo4j 密码
-- `REDIS_HOST`：Redis 主机地址
-- `REDIS_PORT`：Redis 端口
-- `REDIS_PASSWORD`：Redis 密码
-- `MYSQL_HOST`：MySQL 主机地址
-- `MYSQL_USER`：MySQL 用户名
-- `MYSQL_PASSWORD`：MySQL 密码
-- `MYSQL_DATABASE`：MySQL 数据库名
+1. `AREDN_ENABLED`
+2. `AREDN_ONLINE_JSON_URL`
+3. `AREDN_REQUEST_TIMEOUT_SECONDS`
+4. `AREDN_ONLINE_SNAPSHOT_ENABLED`
+5. `AREDN_ONLINE_SNAPSHOT_MODE`
+6. `AREDN_ONLINE_SNAPSHOT_INTERVAL_SECONDS`
+7. `AREDN_ONLINE_SNAPSHOT_TIMEOUT_SECONDS`
+8. `AREDN_ONLINE_SNAPSHOT_COOLDOWN_SECONDS`
+9. `AREDN_ONLINE_SNAPSHOT_MAX_CONSECUTIVE_FAILURES`
 
-日志控制：
-- `LOG_LEVEL`：日志级别（DEBUG、INFO、WARNING、ERROR，默认：INFO）
+AllStarLink 相关：
 
-### Docker 部署
+1. `ALLSTARLINK_ENABLED`
+2. `ALLSTARLINK_MAX_PARALLEL_JOBS`
+3. `ALLSTARLINK_NODE_TOPOLOGY_ENABLED`
+4. `ALLSTARLINK_NODE_TOPOLOGY_MODE`
+5. `ALLSTARLINK_NODE_LIST_SNAPSHOT_ENABLED`
+6. `ALLSTARLINK_NODE_LIST_SNAPSHOT_MODE`
+7. `ALLSTARLINK_NODE_LIST_SNAPSHOT_INTERVAL_SECONDS`
 
-构建镜像：
-```bash
-docker build -t neo4j-scraper ./src
-```
+## 当前任务链路
 
-使用 Docker 运行：
-```bash
-docker run -d \
-  --name neo4j-scraper \
-  -e RATE_LIMIT=10 \
-  -e LOG_LEVEL=INFO \
-  neo4j-scraper
-```
+### AllStarLink
 
-完整 Docker 部署指南参见 `src/docker_readme.md`。
+1. `allstarlink.node_topology`
+   - 主生产链路
+   - 扫描在线节点
+   - 更新 `dim_nodes`
+   - 将待深抓节点放入 Redis 优先级队列
+   - Worker 抓详情并同步 MySQL / Neo4j
+
+2. `allstarlink.node_list_snapshot`
+   - 定时抓在线列表
+   - 写小时级快照摘要
+
+3. `allstarlink.node_online_count`
+   - 定时抓在线数量
+
+### AREDN
+
+1. `aredn.online_snapshot`
+   - 抓取 `https://worldmap.arednmesh.org/data/out.json`
+   - 解析 worldmap payload
+   - 映射为 `ArednNodeSnapshot`
+   - 做地理增强
+   - 写入 `ods_aredn_node_online_count`
+   - 追加写入 `ods_aredn_node_online_details`
+   - upsert 写入 `dim_aredn_nodes_detail`
+   - 同步 Neo4j 节点与 `CONNECTED_TO` 关系
+   - 使用 Redis 运行锁与状态键控制恢复和重跑
+
+AREDN 任务是 `continuous` 模式，但在 job 内部自行对齐到整点执行。
+
+## 当前数据存储
+
+### MySQL
+
+已明确使用的表包括：
+
+1. `dim_nodes`
+2. `ods_nodes_details`
+3. `ods_asl_node_online_count`
+4. `ods_asl_node_online_list`
+5. `ods_asl_nodes_snapshot`
+6. `ods_aredn_node_online_count`
+7. `ods_aredn_node_online_details`
+8. `dim_aredn_nodes_detail`
+
+AREDN 当前落库策略：
+
+1. `ods_aredn_node_online_count` 插入在线数量
+2. `ods_aredn_node_online_details` 追加保存批次历史
+3. `dim_aredn_nodes_detail` 保存节点最新态
+4. `ods + dim` 在同一个 MySQL 事务中完成
+
+`dim_aredn_nodes_detail` 当前从源码可确认的结构化字段包括：
+
+1. `name`
+2. `callsign`
+3. `lat`
+4. `lon`
+5. `mlat`
+6. `mlon`
+7. `gridsquare`
+8. `lastseen`
+9. `firstseen`
+10. `device_model`
+11. `board_id`
+12. `hardware`
+13. `firmware_mfg`
+14. `firmware_version`
+15. `mesh_gateway`
+16. `mesh_supernode`
+17. `description`
+18. `active_tunnel_count`
+19. `legacy_tunnel_count`
+20. `wireguard_tunnel_count`
+21. `rf_status`
+22. `rf_mode`
+23. `uptime`
+24. `dtdlink_ip`
+25. `freememory`
+26. `node_details`
+27. `tunnels`
+28. `meshrf`
+29. `sysinfo`
+30. `interfaces`
+31. `batch_no`
+
+当前约定：
+
+1. `dim_aredn_nodes_detail` 依赖 `name` 唯一键做 upsert
+2. `firstseen` 在 upsert 时保留更早值
+3. `dtdlink_ip` 取自 `interfaces` 中 `name=br-dtdlink` 的 `ip`
+4. `dtdlink_ip` 不是节点唯一主 IP，允许为空
+
+### Neo4j
+
+1. 节点标签使用 `Node`
+2. 关系标签使用 `CONNECTED_TO`
+3. 图按批次隔离，不做滚动覆盖
+4. AllStarLink 节点 `unique_id = {node_id}_{batch_no}`
+5. AREDN 节点 `unique_id = {name}_{batch_no}`
+
+### Redis
+
+1. AllStarLink 优先级队列
+2. 小时级批次注册表 `batch:hour:<YYYYMMDDHH>`
+3. AREDN 运行锁与状态键
+
+AREDN 当前 Redis 键：
+
+1. `aredn:online_snapshot:run_lock`
+2. `aredn:online_snapshot:state`
+3. `aredn:online_snapshot:current_batch`
+4. `aredn:online_snapshot:last_success_batch`
+5. `aredn:online_snapshot:last_failed_batch`
+
+## 模型与映射
+
+模型分三层：
+
+1. Payload Models
+2. Domain Models
+3. Record Models
+
+通用映射链路：
+
+1. `source/client.py` 抓原始响应
+2. `source/parser.py` 转 payload
+3. `source/mapper.py` 转 domain
+4. `mappers/__init__.py` 转 record
+5. `repositories/` 写入数据库
+
+AREDN 当前 record 侧包括：
+
+1. `ArednOnlineCountRecord`
+2. `ArednOnlineDetailRecord`
+3. `ArednDimDetailRecord`
+4. `ArednGraphNodeRecord`
+5. `ArednGraphLinkRecord`
+
+## 关键运行时组件
+
+1. `Settings.load()`：从环境变量加载完整配置
+2. `AppContext`：注入 Redis、MySQL、Neo4j、BatchManager 等共享依赖
+3. `TaskRegistry`：注册所有模块任务
+4. `AppScheduler`：统一调度已启用模块的 jobs
+5. `BatchManager`：生成和复用小时级批次号
+6. `RelationalStorageManager.execute_transaction(...)`：MySQL 单事务执行多条写语句
+7. `GraphStorageManager`：Neo4j 读写封装
 
 ## 测试
 
 运行所有测试：
+
 ```bash
 python -m unittest discover -s tests
 ```
 
 运行单个测试文件：
+
 ```bash
-python -m unittest tests.test_allstarlink_client
+python -m unittest tests.test_aredn_client
 ```
 
-运行特定测试：
+运行指定测试：
+
 ```bash
-python -m unittest tests.test_allstarlink_client.TestClassName.test_method_name
+python -m unittest tests.test_v3_modules tests.test_services tests.test_snapshot_scanner
 ```
 
-当前测试套件：44 个测试，覆盖 clients、mappers、repositories、services、jobs 和 scanner 逻辑。
+测试覆盖当前至少包括：
 
-## 数据流架构
+1. client
+2. mapper
+3. repository
+4. service
+5. job
+6. scanner
+7. manager
 
-### 当前主要任务
-
-1. **allstarlink.node_topology**（continuous 模式）：主生产流水线
-   - Scanner 从 API 抓取在线节点列表
-   - 更新 MySQL `dim_nodes` 表的连接数和在线状态
-   - 将 `link_count > 1` 的节点加入 Redis 优先级队列
-   - Worker 消费队列，抓取节点详情，解析拓扑
-   - 写入 Neo4j 图（节点 + 关系）和 MySQL（dim + ODS 表）
-
-2. **allstarlink.node_list_snapshot**（interval 模式，每 3600 秒）：轻量级监控
-   - 定期抓取在线节点列表
-   - 生成当前小时摘要并写入 Redis
-   - 摘要包含 `batch_no + status`
-   - 当 topology 队列清空后，当前批次摘要会被标记为 `success`
-
-3. **aredn.online_snapshot**（continuous 模式，任务内整点对齐）
-   - 抓取 AREDN `out.json`
-   - 统计在线节点数并写入 MySQL
-   - 追加写入 MySQL 在线详情历史
-   - 写入 Neo4j 节点与关系，按批次保留历史图快照
-   - 使用 Redis 运行锁和状态记录控制恢复
-
-### 数据存储层
-
-**MySQL 表：**
-- `dim_nodes`：节点维度表（最新状态，upsert 操作）
-- `ods_nodes_details`：ODS 明细快照表，包含 batch_no
-- `ods_aredn_node_online_details`：AREDN 在线详情历史表，按 `name + batch_no` 追加
-- `ods_aredn_node_online_count`：AREDN 在线数量统计表，`timestamp` 使用本地抓取时间
-
-**Neo4j：**
-- 节点：`Node` 类型，unique_id = `{node_id}_{batch_no}`
-- 关系：`CONNECTED_TO`，包含连接元数据
-- 注意：图按批次隔离，不是滚动更新
-- AREDN 同样按 `name_batch_no` 保留多批次图快照，不再替换式清空历史
-
-**Redis：**
-- 优先级队列，存储待抓取详情的节点 ID
-- `batch:hour:<YYYYMMDDHH>` 小时级批次号注册表
-- AllStarLink 最新快照摘要
-- AREDN 运行锁、状态和最近成功/失败批次
-
-## 模型与映射器
-
-**三种模型类型：**
-1. **Payload Models**（`models/payload/`）：原始 API 响应结构
-2. **Domain Models**（`models/domain/`）：业务逻辑表示
-3. **Record Models**（`models/record/`）：数据库持久化结构
-
-**映射流程：**
-- Source parser → Payload models
-- Source mapper → Domain models
-- Repository mapper → Record models → Database
-
-## 关键设计决策
-
-来自 `documents/规范文档/DECISIONS.md`：
-
-1. **D-001**：使用 `src/link_scraper` 作为权威代码库，不使用遗留代码。
-2. **D-003**：子节点没有统计数据时写入 `null`，不写伪造的 `0` 值。
-3. **D-004**：子节点更新时不覆盖 MySQL 中的 `current_link_count`。
-4. **D-005/D-006**：ODS `links` 字段存储 `stats.data.nodes` 为 JSON 字符串。
-5. **D-007/D-008**：Neo4j 节点包含 `apprptuptime`；子节点更新时保留已有统计字段。
-6. **D-009**：Neo4j 节点包含 `siteName` 属性。
-7. **D-011**：Neo4j 采用基于批次的节点实例化（`{node_id}_{batch_no}`）。
-
-## 添加新数据源
-
-添加新数据源模块的步骤：
-
-1. 创建 `modules/{source_name}/` 目录结构
-2. 在 `module.py` 中实现 `SourceModule` 协议
-3. 定义数据源特定的模型（payload、domain、record）
-4. 实现 source adapter（client、parser、mapper）
-5. 创建继承 `ScheduledJob` 协议的 jobs
-6. 创建返回 job 实例的 schedules
-7. 在模块的 `module.py` 中注册
-8. 通过环境变量启用
-
-参考 `modules/allstarlink/` 和 `modules/aredn/` 作为两个已落地示例。
-
-## 配置管理
-
-所有配置集中在 `src/link_scraper/config/settings.py`：
-
-- `Settings.load()` 从环境变量加载配置，带默认值
-- 数据库连接（MySQL、Neo4j、Redis）
-- 网络/速率限制设置
-- 模块特定配置在 `AllStarLinkRuntimeConfig` 和 `ArednRuntimeConfig` 下
-- 任务调度配置在 `TaskScheduleConfig` 下
-
-## 重要说明
-
-1. **顺序处理**：Worker 顺序处理队列项，带速率限制和随机延迟，避免压垮源 API。
-
-2. **批次号**：当前统一使用 `batch:hour:<YYYYMMDDHH>` 作为小时级批次注册表，各模块在同一小时内共享同一个 `batch_no`。
-
-3. **优雅关闭**：应用处理 `KeyboardInterrupt`，在配置的超时时间内优雅关闭。
-
-4. **Null vs Zero**：未知值始终使用 `null`，绝不伪造零值。这对数据完整性至关重要。
-
-5. **子节点**：当节点作为另一节点的子节点/连接出现但尚未直接爬取时，会创建"占位符"节点，包含最少数据。后续爬取时补全完整详情。
-
-6. **不清理离线节点**：Scanner 不删除离线节点，只更新 `is_active` 状态。
-7. **AREDN 恢复**：AREDN 启动时若发现 `state in {running, failed}`，会优先清理 stale lock 后补跑；若锁仍存在则按 `10s` 退避。
-
-## 常见开发模式
+## 开发约定
 
 修改 AllStarLink 模块时：
 
-1. **API 变更**：更新 `source/client.py` 和对应的 payload models
-2. **解析逻辑**：修改 `source/parser.py`
-3. **领域映射**：调整 `source/mapper.py`
-4. **持久化**：更新 repositories 和 record models
-5. **业务逻辑**：修改 `services/` 中的服务
+1. API 变化改 `modules/allstarlink/source/client.py`
+2. 解析变化改 `modules/allstarlink/source/parser.py`
+3. 领域映射改 `modules/allstarlink/source/mapper.py`
+4. 持久化改 `repositories/` 与 `models/record/`
+5. 业务链路改 `services/`
 
-添加测试时：
-- 放在项目根目录的 `tests/` 目录
-- 使用描述性命名：`test_{component}_{function}.py`
-- Mock 外部依赖（Redis、MySQL、Neo4j）
+修改 AREDN 模块时：
 
-## 已知限制
+1. worldmap 抓取与重试改 `modules/aredn/source/client.py`
+2. payload 解析改 `modules/aredn/source/parser.py`
+3. domain 映射改 `modules/aredn/source/mapper.py`
+4. DIM/ODS 字段抽取改 `modules/aredn/mappers/__init__.py`
+5. MySQL / Neo4j 落库改 `modules/aredn/repositories/online_snapshot_repository.py`
+6. 任务链路改 `modules/aredn/services/online_snapshot_service.py`
+7. 整点调度与恢复逻辑改 `modules/aredn/jobs/online_snapshot_job.py`
 
-来自 `documents/规范文档/KNOWN_LIMITATIONS.md`：
+新增测试时：
 
-1. Neo4j 图按批次隔离，不是连续滚动更新
-2. 子节点完整性未显式建模
-3. 单模块内无并发任务控制
-4. MySQL 与 Neo4j 的批次历史会持续增长，需要后续归档策略
+1. 放在 `tests/`
+2. 命名遵循 `test_{component}_{behavior}.py`
+3. 外部依赖一律 mock
 
-## 文档
+## 重要说明
 
-`documents/` 中的关键文档：
-- `架构文档/README_LINK_SCRAPER_ARCHITECTURE.md`：旧架构（V3 之前）
-- `需求文档/数据源模块化V3-2026-03-14/README_SOURCE_MODULARIZATION_V3_PLAN.md`：V3 重构结果
-- `规范文档/DECISIONS.md`：设计决策
-- `规范文档/KNOWN_LIMITATIONS.md`：当前限制
-
-当文档与源码冲突时，始终以当前源码为准（D-002）。
+1. 所有模块共享小时级 `batch_no`
+2. Neo4j 采用按批次保留历史快照的设计
+3. AREDN 启动恢复时，若发现旧 `running/failed` 状态，会优先清理 stale lock 后重跑
+4. MySQL 与 Neo4j 不做跨存储分布式事务
+5. 不要依赖 `scraperV1/` 的实现细节指导新开发
 
 ## 故障排查
 
-### 连接问题
+连接失败时优先检查：
 
-如果应用启动失败，检查：
-1. MySQL、Neo4j、Redis 是否已启动并可连接
-2. 环境变量中的数据库连接配置是否正确
-3. 防火墙是否阻止了数据库端口
+1. MySQL / Neo4j / Redis 是否可连
+2. 环境变量是否完整
+3. 目标端口和防火墙
 
-### 速率限制
+遇到限流时：
 
-如果频繁收到 429 错误：
-- 增加 `REQUEST_DELAY_MIN` 和 `REQUEST_DELAY_MAX`
-- 减小 `RATE_LIMIT`
-- 增加 `COOLDOWN_429` 冷却时间
+1. 调低 `RATE_LIMIT`
+2. 增大 `REQUEST_DELAY_MIN / REQUEST_DELAY_MAX`
+3. 增大 `COOLDOWN_429`
 
-### Redis 队列堆积
+批次异常时：
 
-如果 Redis 队列中任务堆积：
-- 检查 worker 是否正常运行
-- 检查日志中是否有重复的错误
-- 考虑临时调整速率限制参数以加快处理
+1. 检查系统时间
+2. 检查 Redis 中的 `batch:hour:<YYYYMMDDHH>`
+3. 检查各模块的状态键和日志
 
-### 批次号问题
+调试日志时可设置：
 
-所有模块共享小时级批次号 `batch:hour:<YYYYMMDDHH>`。如果批次数据不一致：
-- 检查系统时间是否正确
-- 检查 Redis 中的批次注册表键是否存在
-- 查看各模块的批次状态记录
+```bash
+LOG_LEVEL=DEBUG
+```
 
-### 日志调试
+重点日志模块：
 
-将 `LOG_LEVEL=DEBUG` 以查看详细的请求、响应和数据处理日志。重要日志模块：
-- `link_scraper.modules.allstarlink.source.client`：AllStarLink API 请求
-- `link_scraper.modules.aredn.source.client`：AREDN API 请求
-- `link_scraper.app.scheduler`：任务调度
-- `link_scraper.task_queue`：队列操作
+1. `link_scraper.modules.allstarlink.source.client`
+2. `link_scraper.modules.aredn.source.client`
+3. `link_scraper.app.scheduler`
+4. `link_scraper.task_queue`
