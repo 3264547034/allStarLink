@@ -7,6 +7,10 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from src.link_scraper.modules.brandmeister.models.domain import BrandMeisterClusterSnapshot
+from src.link_scraper.modules.brandmeister.models.domain import BrandMeisterDeviceSnapshot
+from src.link_scraper.modules.brandmeister.repositories.brandmeister_graph_repository import (
+    BrandMeisterGraphRepository,
+)
 from src.link_scraper.modules.brandmeister.repositories.brandmeister_mysql_repository import (
     BrandMeisterMySQLRepository,
 )
@@ -75,6 +79,14 @@ class FakeMySQLManager:
 
     async def execute_transaction(self, statements):
         self.transactions.append(statements)
+
+
+class FakeNeo4jManager:
+    def __init__(self) -> None:
+        self.calls = []
+
+    async def execute_write(self, query, **kwargs):
+        self.calls.append((query, kwargs))
 
 
 class FakeClusterRestClient:
@@ -235,6 +247,39 @@ class TestBrandMeisterMySQLRepository(unittest.IsolatedAsyncioTestCase):
         statements = manager.transactions[0]
         self.assertEqual(len(statements), 4)
         self.assertEqual([len(params) for _query, params in statements], [2, 1, 2, 1])
+
+
+class TestBrandMeisterGraphRepository(unittest.IsolatedAsyncioTestCase):
+    async def test_upsert_devices_does_not_write_extra_map_to_neo4j(self) -> None:
+        manager = FakeNeo4jManager()
+        repository = BrandMeisterGraphRepository(manager)
+
+        devices = [
+            BrandMeisterDeviceSnapshot(
+                batch_no="2026040610",
+                snapshot_time=datetime(2026, 4, 6, 10, 0, 0),
+                node_id=2082,
+                callsign="TEST2082",
+                device_type=2,
+                hardware="Hytera",
+                firmware="1.0",
+                priority_description="normal",
+                description="demo",
+                extra={
+                    "banner": "b6587840-7f28-4a62-81b5-46d1f0b9bdac",
+                    "instance": "2082",
+                    "type": "Hytera Multi-Site Connect",
+                    "raw_extra": "",
+                },
+            )
+        ]
+
+        await repository.upsert_devices(devices)
+
+        self.assertEqual(len(manager.calls), 1)
+        query, kwargs = manager.calls[0]
+        self.assertNotIn("d.extra = node.extra", query)
+        self.assertNotIn("extra", kwargs["nodes"][0])
 
 
 class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):

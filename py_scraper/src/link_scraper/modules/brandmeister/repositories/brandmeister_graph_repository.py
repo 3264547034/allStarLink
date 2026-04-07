@@ -48,7 +48,6 @@ class BrandMeisterGraphRepository:
                 d.agl = node.agl,
                 d.priorityDescription = node.priorityDescription,
                 d.description = node.description,
-                d.extra = node.extra,
                 d.last_batch_no = node.batch_no,
                 d.update_time = node.update_time,
                 d.create_time = coalesce(d.create_time, node.create_time)
@@ -78,7 +77,6 @@ class BrandMeisterGraphRepository:
                     "agl": device.agl,
                     "priorityDescription": device.priority_description,
                     "description": device.description,
-                    "extra": device.extra,
                     "batch_no": device.batch_no,
                     "create_time": device.snapshot_time.isoformat(),
                     "update_time": device.snapshot_time.isoformat(),
