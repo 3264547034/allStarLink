@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from ..repositories import (
@@ -31,6 +32,7 @@ class BrandMeisterTalkgroupService:
         self.redis_repository = BrandMeisterRedisRepository(context.redis_client)
         self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
+        self._compensation_tasks: dict[str, asyncio.Task] = {}
 
     async def capture_and_sync(self, batch_no: str) -> None:
         talkgroups = await self.rest_client.fetch_talkgroups()
@@ -40,15 +42,53 @@ class BrandMeisterTalkgroupService:
         for pending_batch in await self.redis_repository.list_pending_batches(self.TASK_NAME):
             if pending_batch == batch_no:
                 continue
-            try:
-                await self._process_batch(pending_batch, talkgroups, update_status=True)
-            except Exception:
-                logger.exception("brandmeister.talkgroup: compensation batch failed batch_no=%s", pending_batch)
+            self._ensure_compensation_task(pending_batch, dict(talkgroups))
 
         await self._process_batch(batch_no, talkgroups, update_status=False)
 
     async def close(self) -> None:
+        await self._cancel_compensation_tasks()
         await self.rest_client.close()
+
+    def _ensure_compensation_task(self, batch_no: str, talkgroups: dict[str, str]) -> None:
+        task = self._compensation_tasks.get(batch_no)
+        if task and not task.done():
+            return
+
+        task = asyncio.create_task(
+            self._run_compensation_batch(batch_no, talkgroups),
+            name=f"brandmeister.talkgroup.compensation.{batch_no}",
+        )
+        self._compensation_tasks[batch_no] = task
+
+    async def _run_compensation_batch(
+        self,
+        batch_no: str,
+        talkgroups: dict[str, str],
+    ) -> None:
+        try:
+            await self._process_batch(batch_no, talkgroups, update_status=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "BrandMeister TalkGroup 补偿批次执行失败：batch_no=%s，错误原因=%s",
+                batch_no,
+                exc,
+                exc_info=True,
+            )
+        finally:
+            current_task = asyncio.current_task()
+            if self._compensation_tasks.get(batch_no) is current_task:
+                self._compensation_tasks.pop(batch_no, None)
+
+    async def _cancel_compensation_tasks(self) -> None:
+        tasks = list(self._compensation_tasks.values())
+        self._compensation_tasks.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _ensure_current_batch_seeded(self, batch_no: str, talkgroup_ids: list[int]) -> None:
         queue_size = await self.redis_repository.get_queue_size(self.TASK_NAME, batch_no)
@@ -100,6 +140,13 @@ class BrandMeisterTalkgroupService:
                     talkgroup_batch = []
                     relation_batches = []
             except Exception as exc:
+                logger.error(
+                    "BrandMeister TalkGroup 任务执行失败：batch_no=%s，tg_id=%s，错误原因=%s",
+                    batch_no,
+                    tg_id,
+                    exc,
+                    exc_info=True,
+                )
                 await self.redis_repository.enqueue_retry_item(self.TASK_NAME, batch_no, tg_id)
                 await self.redis_repository.update_batch_meta(
                     batch_no,
@@ -136,7 +183,26 @@ class BrandMeisterTalkgroupService:
             )
 
     async def _flush_talkgroup_batch(self, talkgroups, relation_batches) -> None:
-        await self.mysql_repository.upsert_talkgroup_snapshots(talkgroups)
-        await self.graph_repository.upsert_talkgroups(talkgroups)
-        for talkgroup, relations in relation_batches:
-            await self.graph_repository.sync_talkgroup_edges(talkgroup, relations)
+        try:
+            await self.mysql_repository.upsert_talkgroup_snapshots(talkgroups)
+            await self.graph_repository.upsert_talkgroups(talkgroups)
+            for talkgroup, relations in relation_batches:
+                await self.graph_repository.sync_talkgroup_edges(talkgroup, relations)
+        except Exception as exc:
+            logger.error(
+                "BrandMeister TalkGroup 任务执行失败：batch_no=%s，tg_id样本=%s，错误原因=%s",
+                talkgroups[0].batch_no if talkgroups else "未知",
+                self._summarize_talkgroup_ids(talkgroups),
+                exc,
+                exc_info=True,
+            )
+            raise
+
+    @staticmethod
+    def _summarize_talkgroup_ids(talkgroups, limit: int = 5) -> str:
+        talkgroup_ids = [str(talkgroup.tg_id) for talkgroup in talkgroups[:limit]]
+        if not talkgroup_ids:
+            return "无"
+        if len(talkgroups) > limit:
+            return f"{', '.join(talkgroup_ids)} 等{len(talkgroups)}个TalkGroup"
+        return ", ".join(talkgroup_ids)

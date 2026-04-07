@@ -18,6 +18,9 @@ from src.link_scraper.modules.brandmeister.repositories.brandmeister_redis_repos
     BrandMeisterRedisRepository,
 )
 from src.link_scraper.modules.brandmeister.services.cluster_service import BrandMeisterClusterService
+from src.link_scraper.modules.brandmeister.services.device_master_service import (
+    BrandMeisterDeviceMasterService,
+)
 from src.link_scraper.modules.brandmeister.services.talkgroup_service import BrandMeisterTalkgroupService
 from src.link_scraper.modules.brandmeister.utils.country_resolver import (
     resolve_cluster_country,
@@ -31,6 +34,7 @@ class FakeRedisClient:
         self.values = {}
         self.lists = {}
         self.sets = {}
+        self.expirations = {}
 
     async def set(self, key, value, **kwargs):
         if kwargs.get("nx") and key in self.values:
@@ -70,6 +74,10 @@ class FakeRedisClient:
 
     async def srem(self, key, value):
         self.sets.setdefault(key, set()).discard(value)
+        return 1
+
+    async def expire(self, key, seconds):
+        self.expirations[key] = seconds
         return 1
 
 
@@ -115,6 +123,39 @@ class FakeTalkgroupRestClient:
         return None
 
 
+class FailingTalkgroupRestClient(FakeTalkgroupRestClient):
+    def __init__(self, talkgroups, failed_tg_id) -> None:
+        super().__init__(talkgroups, {})
+        self.failed_tg_id = failed_tg_id
+
+    async def fetch_talkgroup_devices(self, tg_id):
+        if int(tg_id) == self.failed_tg_id:
+            raise RuntimeError(f"查询 TG {tg_id} 设备失败")
+        return []
+
+
+class FakeDeviceMasterRealtimeClient:
+    async def fetch_repeater_hotspot_payload(self):
+        return []
+
+    async def fetch_terminal_payload(self):
+        return []
+
+    async def close(self):
+        return None
+
+
+class FailingDeviceMasterRestClient:
+    async def fetch_masters(self):
+        return [{"id": 4601}]
+
+    async def fetch_devices_by_master(self, master_id):
+        raise RuntimeError(f"主站 {master_id} 设备明细接口失败")
+
+    async def close(self):
+        return None
+
+
 class FakeClusterMySQLRepository:
     def __init__(self) -> None:
         self.persisted_batches = []
@@ -129,6 +170,11 @@ class FakeTalkgroupMySQLRepository:
 
     async def upsert_talkgroup_snapshots(self, talkgroups):
         self.batch_sizes.append(len(talkgroups))
+
+
+class FailingClusterMySQLRepository(FakeClusterMySQLRepository):
+    async def persist_cluster_snapshot(self, clusters):
+        raise RuntimeError("集群落库失败")
 
 
 class FakeGraphRepository:
@@ -218,6 +264,35 @@ class TestBrandMeisterRedisRepository(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored["batch_no"], "2026040310")
         self.assertEqual(stored["status"], "RUNNING")
         self.assertEqual(stored["expected_count"], 10)
+        self.assertEqual(
+            client.expirations["bm:task:status:cluster:2026040310"],
+            BrandMeisterRedisRepository.EXPIRE_TTL_SECONDS,
+        )
+
+    async def test_queue_related_keys_are_refreshed_with_three_hour_ttl(self) -> None:
+        client = FakeRedisClient()
+        repository = BrandMeisterRedisRepository(client)
+
+        await repository.enqueue_items("talkgroup", "2026040310", [91, 93])
+        await repository.enqueue_retry_item("talkgroup", "2026040310", 4000)
+        await repository.update_batch_meta("2026040310", status="RUNNING")
+
+        self.assertEqual(
+            client.expirations["bm:queue:talkgroup:2026040310"],
+            BrandMeisterRedisRepository.EXPIRE_TTL_SECONDS,
+        )
+        self.assertEqual(
+            client.expirations["bm:retry:talkgroup:2026040310"],
+            BrandMeisterRedisRepository.EXPIRE_TTL_SECONDS,
+        )
+        self.assertEqual(
+            client.expirations["bm:pending_batches:talkgroup"],
+            BrandMeisterRedisRepository.EXPIRE_TTL_SECONDS,
+        )
+        self.assertEqual(
+            client.expirations["bm:batch:meta:2026040310"],
+            BrandMeisterRedisRepository.EXPIRE_TTL_SECONDS,
+        )
 
 
 class TestBrandMeisterMySQLRepository(unittest.IsolatedAsyncioTestCase):
@@ -283,6 +358,24 @@ class TestBrandMeisterGraphRepository(unittest.IsolatedAsyncioTestCase):
 
 
 class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
+    async def test_device_master_service_logs_failed_master_id_in_chinese(self) -> None:
+        context = build_brandmeister_context()
+        service = BrandMeisterDeviceMasterService(context)
+        service.realtime_client = FakeDeviceMasterRealtimeClient()
+        service.rest_client = FailingDeviceMasterRestClient()
+
+        with self.assertLogs(
+            "src.link_scraper.modules.brandmeister.services.device_master_service",
+            level="ERROR",
+        ) as captured:
+            with self.assertRaisesRegex(RuntimeError, "4601"):
+                await service.capture_and_sync("2026040310")
+
+        joined = "\n".join(captured.output)
+        self.assertIn("设备主站任务执行失败", joined)
+        self.assertIn("涉及主站=4601", joined)
+        self.assertIn("错误原因=主站 4601 设备明细接口失败", joined)
+
     async def test_cluster_service_processes_pending_batch_before_current_batch(self) -> None:
         context = build_brandmeister_context()
         service = BrandMeisterClusterService(context)
@@ -319,15 +412,83 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         )
 
         await service.capture_and_sync("2026040310")
+        await asyncio.sleep(0.05)
 
-        self.assertEqual(service.mysql_repository.persisted_batches, [[232010], [310123]])
-        self.assertEqual(service.graph_repository.cluster_batches, [[232010], [310123]])
+        self.assertEqual(service.mysql_repository.persisted_batches, [[310123], [232010]])
+        self.assertEqual(service.graph_repository.cluster_batches, [[310123], [232010]])
         self.assertEqual(await service.redis_repository.list_pending_batches("cluster"), [])
 
         previous_meta = json.loads(context.redis_client.values["bm:batch:meta:2026040309"])
         current_meta = json.loads(context.redis_client.values["bm:batch:meta:2026040310"])
         self.assertEqual(previous_meta["status"], "SUCCESS")
         self.assertEqual(current_meta["status"], "SUCCESS")
+
+    async def test_cluster_service_runs_current_batch_without_waiting_for_pending_batch(self) -> None:
+        context = build_brandmeister_context()
+        service = BrandMeisterClusterService(context)
+        order = []
+        pending_started = asyncio.Event()
+        allow_pending_finish = asyncio.Event()
+
+        async def fake_process_batch(batch_no, update_status):
+            if batch_no == "2026040309":
+                order.append("pending-start")
+                pending_started.set()
+                await allow_pending_finish.wait()
+                order.append("pending-finish")
+                return
+            order.append("current")
+
+        async def fake_list_pending_batches(task_name):
+            return ["2026040309", "2026040310"]
+
+        async def fake_seed(batch_no, clusters):
+            return None
+
+        service.rest_client = FakeClusterRestClient([])
+        service._process_batch = fake_process_batch
+        service._ensure_current_batch_seeded = fake_seed
+        service.redis_repository.list_pending_batches = fake_list_pending_batches
+
+        await service.capture_and_sync("2026040310")
+        await pending_started.wait()
+
+        self.assertEqual(order[0], "current")
+        self.assertIn("pending-start", order)
+
+        allow_pending_finish.set()
+        await asyncio.sleep(0)
+        await service.close()
+
+    async def test_cluster_service_logs_failed_cluster_id_in_chinese(self) -> None:
+        context = build_brandmeister_context()
+        service = BrandMeisterClusterService(context)
+        service.rest_client = FakeClusterRestClient(
+            [
+                {
+                    "id": 310123,
+                    "clusterName": "Current",
+                    "masterId": 3101,
+                    "talkgroup": 3100,
+                    "repeatersOnly": False,
+                    "connections": 5,
+                }
+            ]
+        )
+        service.mysql_repository = FailingClusterMySQLRepository()
+        service.graph_repository = FakeGraphRepository()
+
+        with self.assertLogs(
+            "src.link_scraper.modules.brandmeister.services.cluster_service",
+            level="ERROR",
+        ) as captured:
+            with self.assertRaisesRegex(RuntimeError, "集群落库失败"):
+                await service.capture_and_sync("2026040310")
+
+        joined = "\n".join(captured.output)
+        self.assertIn("集群任务执行失败", joined)
+        self.assertIn("cluster_id样本=310123", joined)
+        self.assertIn("错误原因=集群落库失败", joined)
 
     async def test_talkgroup_service_flushes_mysql_in_configured_batches(self) -> None:
         context = build_brandmeister_context(talkgroup_batch_size=2)
@@ -351,3 +512,62 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
             service.graph_repository.talkgroup_edge_calls,
             [(91, 1), (92, 1), (93, 1)],
         )
+
+    async def test_talkgroup_service_logs_failed_tg_id_in_chinese(self) -> None:
+        context = build_brandmeister_context(talkgroup_batch_size=2)
+        service = BrandMeisterTalkgroupService(context)
+        service.rest_client = FailingTalkgroupRestClient(
+            {"91": "World Wide", "92": "Regional"},
+            failed_tg_id=92,
+        )
+        service.mysql_repository = FakeTalkgroupMySQLRepository()
+        service.graph_repository = FakeGraphRepository()
+
+        with self.assertLogs(
+            "src.link_scraper.modules.brandmeister.services.talkgroup_service",
+            level="ERROR",
+        ) as captured:
+            with self.assertRaisesRegex(RuntimeError, "TG 92"):
+                await service.capture_and_sync("2026040310")
+
+        joined = "\n".join(captured.output)
+        self.assertIn("TalkGroup 任务执行失败", joined)
+        self.assertIn("tg_id=92", joined)
+        self.assertIn("错误原因=查询 TG 92 设备失败", joined)
+
+    async def test_talkgroup_service_runs_current_batch_without_waiting_for_pending_batch(self) -> None:
+        context = build_brandmeister_context(talkgroup_batch_size=2)
+        service = BrandMeisterTalkgroupService(context)
+        order = []
+        pending_started = asyncio.Event()
+        allow_pending_finish = asyncio.Event()
+
+        async def fake_process_batch(batch_no, talkgroups, update_status):
+            if batch_no == "2026040309":
+                order.append("pending-start")
+                pending_started.set()
+                await allow_pending_finish.wait()
+                order.append("pending-finish")
+                return
+            order.append("current")
+
+        async def fake_list_pending_batches(task_name):
+            return ["2026040309", "2026040310"]
+
+        async def fake_seed(batch_no, talkgroup_ids):
+            return None
+
+        service.rest_client = FakeTalkgroupRestClient({"91": "World Wide"}, {})
+        service._process_batch = fake_process_batch
+        service._ensure_current_batch_seeded = fake_seed
+        service.redis_repository.list_pending_batches = fake_list_pending_batches
+
+        await service.capture_and_sync("2026040310")
+        await pending_started.wait()
+
+        self.assertEqual(order[0], "current")
+        self.assertIn("pending-start", order)
+
+        allow_pending_finish.set()
+        await asyncio.sleep(0)
+        await service.close()

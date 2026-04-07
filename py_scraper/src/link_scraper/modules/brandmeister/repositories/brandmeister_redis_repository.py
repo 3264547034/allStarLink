@@ -11,18 +11,10 @@ from ..models.domain import BrandMeisterBatchState
 class BrandMeisterRedisRepository:
     """负责 BrandMeister 任务状态、队列和补偿批次。"""
 
+    EXPIRE_TTL_SECONDS = 3 * 60 * 60
+
     def __init__(self, redis_client) -> None:
         self.redis = redis_client
-
-    async def acquire_lock(self, task_name: str, token: str, ttl_seconds: int) -> bool:
-        return bool(
-            await self.redis.set(self._lock_key(task_name), token, nx=True, ex=ttl_seconds)
-        )
-
-    async def release_lock(self, task_name: str, token: str) -> None:
-        current_token = await self.redis.get(self._lock_key(task_name))
-        if current_token == token:
-            await self.redis.delete(self._lock_key(task_name))
 
     async def set_task_status(
         self,
@@ -42,6 +34,7 @@ class BrandMeisterRedisRepository:
             self._task_status_key(task_name, batch_no),
             json.dumps(payload, ensure_ascii=True),
         )
+        await self._expire_keys(self._task_status_key(task_name, batch_no))
 
     async def get_task_status(
         self,
@@ -77,16 +70,23 @@ class BrandMeisterRedisRepository:
             self._batch_meta_key(batch_no),
             json.dumps(payload, ensure_ascii=True),
         )
+        await self._expire_keys(self._batch_meta_key(batch_no))
 
     async def enqueue_items(self, task_name: str, batch_no: str, items: list[int]) -> None:
         if not items:
             return
-        await self.redis.rpush(self._queue_key(task_name, batch_no), *[str(item) for item in items])
-        await self.redis.sadd(self._pending_batches_key(task_name), batch_no)
+        queue_key = self._queue_key(task_name, batch_no)
+        pending_batches_key = self._pending_batches_key(task_name)
+        await self.redis.rpush(queue_key, *[str(item) for item in items])
+        await self.redis.sadd(pending_batches_key, batch_no)
+        await self._expire_keys(queue_key, pending_batches_key)
 
     async def enqueue_retry_item(self, task_name: str, batch_no: str, item: int) -> None:
-        await self.redis.rpush(self._retry_key(task_name, batch_no), str(item))
-        await self.redis.sadd(self._pending_batches_key(task_name), batch_no)
+        retry_key = self._retry_key(task_name, batch_no)
+        pending_batches_key = self._pending_batches_key(task_name)
+        await self.redis.rpush(retry_key, str(item))
+        await self.redis.sadd(pending_batches_key, batch_no)
+        await self._expire_keys(retry_key, pending_batches_key)
 
     async def enqueue_json_items(
         self,
@@ -96,35 +96,51 @@ class BrandMeisterRedisRepository:
     ) -> None:
         if not items:
             return
+        queue_key = self._queue_key(task_name, batch_no)
+        pending_batches_key = self._pending_batches_key(task_name)
         serialized = [json.dumps(item, ensure_ascii=True) for item in items]
-        await self.redis.rpush(self._queue_key(task_name, batch_no), *serialized)
-        await self.redis.sadd(self._pending_batches_key(task_name), batch_no)
+        await self.redis.rpush(queue_key, *serialized)
+        await self.redis.sadd(pending_batches_key, batch_no)
+        await self._expire_keys(queue_key, pending_batches_key)
 
     async def enqueue_json_retry_item(self, task_name: str, batch_no: str, item: dict) -> None:
+        retry_key = self._retry_key(task_name, batch_no)
+        pending_batches_key = self._pending_batches_key(task_name)
         await self.redis.rpush(
-            self._retry_key(task_name, batch_no),
+            retry_key,
             json.dumps(item, ensure_ascii=True),
         )
-        await self.redis.sadd(self._pending_batches_key(task_name), batch_no)
+        await self.redis.sadd(pending_batches_key, batch_no)
+        await self._expire_keys(retry_key, pending_batches_key)
 
     async def dequeue_retry_item(self, task_name: str, batch_no: str) -> int | None:
-        value = await self.redis.lpop(self._retry_key(task_name, batch_no))
+        retry_key = self._retry_key(task_name, batch_no)
+        value = await self.redis.lpop(retry_key)
+        if value is not None:
+            await self._expire_keys(retry_key, self._pending_batches_key(task_name))
         return int(value) if value is not None else None
 
     async def dequeue_queue_item(self, task_name: str, batch_no: str) -> int | None:
-        value = await self.redis.lpop(self._queue_key(task_name, batch_no))
+        queue_key = self._queue_key(task_name, batch_no)
+        value = await self.redis.lpop(queue_key)
+        if value is not None:
+            await self._expire_keys(queue_key, self._pending_batches_key(task_name))
         return int(value) if value is not None else None
 
     async def dequeue_json_retry_item(self, task_name: str, batch_no: str) -> dict | None:
-        value = await self.redis.lpop(self._retry_key(task_name, batch_no))
+        retry_key = self._retry_key(task_name, batch_no)
+        value = await self.redis.lpop(retry_key)
         if value is None:
             return None
+        await self._expire_keys(retry_key, self._pending_batches_key(task_name))
         return json.loads(value)
 
     async def dequeue_json_queue_item(self, task_name: str, batch_no: str) -> dict | None:
-        value = await self.redis.lpop(self._queue_key(task_name, batch_no))
+        queue_key = self._queue_key(task_name, batch_no)
+        value = await self.redis.lpop(queue_key)
         if value is None:
             return None
+        await self._expire_keys(queue_key, self._pending_batches_key(task_name))
         return json.loads(value)
 
     async def list_pending_batches(self, task_name: str) -> list[str]:
@@ -142,9 +158,9 @@ class BrandMeisterRedisRepository:
         await self.redis.delete(self._retry_key(task_name, batch_no))
         await self.redis.srem(self._pending_batches_key(task_name), batch_no)
 
-    @staticmethod
-    def _lock_key(task_name: str) -> str:
-        return f"bm:lock:{task_name}"
+    async def _expire_keys(self, *keys: str) -> None:
+        for key in keys:
+            await self.redis.expire(key, self.EXPIRE_TTL_SECONDS)
 
     @staticmethod
     def _task_status_key(task_name: str, batch_no: str) -> str:
