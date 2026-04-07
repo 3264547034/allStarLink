@@ -1,7 +1,6 @@
 """`node_topology` 任务的运行时装配。"""
 
 from dataclasses import dataclass
-import logging
 
 from ....app.context import AppContext
 from ....sources import SourceComponents, build_source_components
@@ -15,9 +14,6 @@ from ..repositories.node_list_snapshot_repository import NodeListSnapshotReposit
 from .node_topology_fetch_service import NodeTopologyFetchService
 from .node_topology_parse_service import NodeTopologyParseService
 from .node_topology_worker import NodeTopologyWorker
-
-logger = logging.getLogger(__name__)
-
 
 class NodeTopologySyncService:
     """负责把节点详情同步到图和维表。"""
@@ -41,7 +37,6 @@ class NodeTopologyOdsService:
 
     async def write_bundle(self, bundle) -> None:
         await self.repositories.write_ods_snapshot(bundle)
-        logger.info("Node topology task wrote ODS snapshot for node %s", bundle.primary_node.node_id)
 
 
 @dataclass

@@ -335,7 +335,7 @@ class Settings:
                         "https://api.brandmeister.network/v2/",
                     ),
                     request_timeout_seconds=float(
-                        os.getenv("BRANDMEISTER_REQUEST_TIMEOUT_SECONDS", "60")
+                        os.getenv("BRANDMEISTER_REQUEST_TIMEOUT_SECONDS", "300")
                     ),
                     talkgroup_batch_size=int(
                         os.getenv("BRANDMEISTER_TALKGROUP_BATCH_SIZE", "100")

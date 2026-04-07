@@ -50,6 +50,10 @@ class AppContainer:
             max_requests=self.settings.network.rate_limit,
             time_window=self.settings.network.rate_limit_window,
         )
+        brandmeister_rate_limiter = RateLimiter(
+            max_requests=self.settings.network.rate_limit,
+            time_window=self.settings.network.rate_limit_window,
+        )
         # batch_manager 依赖 Redis，因此放在 Redis client 初始化之后构建。
         batch_manager = BatchManager(redis_client)
 
@@ -60,6 +64,7 @@ class AppContainer:
             graph_storage_manager=graph_storage_manager,
             priority_queue=priority_queue,
             rate_limiter=rate_limiter,
+            brandmeister_rate_limiter=brandmeister_rate_limiter,
             batch_manager=batch_manager,
         )
 

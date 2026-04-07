@@ -29,4 +29,5 @@ class AppContext:
     graph_storage_manager: GraphStorageManager
     priority_queue: RedisPriorityQueue
     rate_limiter: RateLimiter
+    brandmeister_rate_limiter: RateLimiter
     batch_manager: BatchManager

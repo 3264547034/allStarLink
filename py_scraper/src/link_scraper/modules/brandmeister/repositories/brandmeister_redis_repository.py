@@ -158,6 +158,16 @@ class BrandMeisterRedisRepository:
         await self.redis.delete(self._retry_key(task_name, batch_no))
         await self.redis.srem(self._pending_batches_key(task_name), batch_no)
 
+    async def clear_stale_batches(self, task_name: str, keep_batch_no: str) -> list[str]:
+        stale_batches = [
+            batch_no
+            for batch_no in await self.list_pending_batches(task_name)
+            if batch_no != keep_batch_no
+        ]
+        for batch_no in stale_batches:
+            await self.clear_batch(task_name, batch_no)
+        return stale_batches
+
     async def _expire_keys(self, *keys: str) -> None:
         for key in keys:
             await self.redis.expire(key, self.EXPIRE_TTL_SECONDS)

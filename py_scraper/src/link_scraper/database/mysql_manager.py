@@ -1,5 +1,6 @@
 """MySQL 基础连接与执行层。"""
 
+import asyncio
 import logging
 from typing import Any, List, Optional
 
@@ -23,6 +24,9 @@ class RelationalStorageManager(BaseDatabaseManager):
         self.engine: Optional[create_engine] = None
 
     async def connect(self) -> None:
+        await asyncio.to_thread(self._connect_sync)
+
+    def _connect_sync(self) -> None:
         try:
             db_url = (
                 f"mysql+pymysql://{self.user}:{self.password}@"
@@ -42,6 +46,9 @@ class RelationalStorageManager(BaseDatabaseManager):
             raise
 
     async def close(self) -> None:
+        await asyncio.to_thread(self._close_sync)
+
+    def _close_sync(self) -> None:
         if self.engine:
             self.engine.dispose()
             logger.info("MySQL 连接已关闭")
@@ -52,6 +59,13 @@ class RelationalStorageManager(BaseDatabaseManager):
     async def execute_query(self, query: str, params: Optional[dict[str, Any]] = None) -> Optional[List[dict]]:
         """执行查询语句并返回字典列表。"""
 
+        return await asyncio.to_thread(self._execute_query_sync, query, params)
+
+    def _execute_query_sync(
+        self,
+        query: str,
+        params: Optional[dict[str, Any]] = None,
+    ) -> Optional[List[dict]]:
         try:
             with self.engine.connect() as conn:
                 result = conn.execute(text(query), params or {})
@@ -68,6 +82,13 @@ class RelationalStorageManager(BaseDatabaseManager):
     async def execute_statement(self, query: str, params: Optional[dict[str, Any]] = None) -> None:
         """执行写语句并自动包事务。"""
 
+        await asyncio.to_thread(self._execute_statement_sync, query, params)
+
+    def _execute_statement_sync(
+        self,
+        query: str,
+        params: Optional[dict[str, Any]] = None,
+    ) -> None:
         try:
             with self.engine.connect() as conn:
                 trans = conn.begin()
@@ -87,6 +108,12 @@ class RelationalStorageManager(BaseDatabaseManager):
     ) -> None:
         """在单个事务中执行多条写语句，兼容单条参数和 executemany 参数。"""
 
+        await asyncio.to_thread(self._execute_transaction_sync, statements)
+
+    def _execute_transaction_sync(
+        self,
+        statements: list[tuple[str, Optional[dict[str, Any]] | list[dict[str, Any]]]],
+    ) -> None:
         try:
             with self.engine.begin() as conn:
                 for query, params in statements:
@@ -110,6 +137,13 @@ class RelationalStorageManager(BaseDatabaseManager):
         if not params_list:
             return
 
+        await asyncio.to_thread(self._execute_many_sync, query, params_list)
+
+    def _execute_many_sync(
+        self,
+        query: str,
+        params_list: list[dict[str, Any]],
+    ) -> None:
         try:
             with self.engine.begin() as conn:
                 conn.execute(text(query), params_list)

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 from typing import Any
 from urllib.parse import urljoin
 
 import aiohttp
 
 from ....config.settings import BrandmeisterSourceConfig, NetworkRuntimeConfig
+from ....utils.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -21,9 +23,11 @@ class BrandMeisterRestClient:
         self,
         source_config: BrandmeisterSourceConfig,
         network_config: NetworkRuntimeConfig,
+        rate_limiter: RateLimiter,
     ) -> None:
         self.source_config = source_config
         self.network_config = network_config
+        self.rate_limiter = rate_limiter
         self.session: aiohttp.ClientSession | None = None
 
     async def fetch_masters(self) -> list[dict[str, Any]]:
@@ -59,8 +63,14 @@ class BrandMeisterRestClient:
 
         for attempt in range(self.network_config.max_retries):
             try:
+                await self._wait_for_request_slot()
                 async with session.get(url) as response:
                     if response.status == 429:
+                        logger.warning(
+                            "brandmeister.rest: rate limited path=%s cooldown=%ss",
+                            path,
+                            self.network_config.cooldown_429,
+                        )
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
                     response.raise_for_status()
@@ -82,3 +92,15 @@ class BrandMeisterRestClient:
             timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
             self.session = aiohttp.ClientSession(timeout=timeout)
         return self.session
+
+    async def _wait_for_request_slot(self) -> None:
+        while not await self.rate_limiter.can_make_request():
+            wait_seconds = max(self.rate_limiter.get_remaining_time(), 0.1)
+            await asyncio.sleep(wait_seconds)
+
+        delay = random.uniform(
+            self.network_config.request_delay_min,
+            self.network_config.request_delay_max,
+        )
+        if delay > 0:
+            await asyncio.sleep(delay)

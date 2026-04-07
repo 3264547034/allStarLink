@@ -1,8 +1,7 @@
-"""BrandMeister cluster service。"""
+"""BrandMeister cluster service."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime
 
@@ -19,8 +18,6 @@ logger = logging.getLogger(__name__)
 
 
 class BrandMeisterClusterService:
-    """执行 BrandMeister cluster 抓取。"""
-
     TASK_NAME = "cluster"
 
     def __init__(self, context) -> None:
@@ -29,65 +26,23 @@ class BrandMeisterClusterService:
         self.rest_client = BrandMeisterRestClient(
             context.settings.brandmeister.source,
             context.settings.network,
+            context.brandmeister_rate_limiter,
         )
         self.redis_repository = BrandMeisterRedisRepository(context.redis_client)
         self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
-        self._compensation_tasks: dict[str, asyncio.Task] = {}
 
     async def capture_and_sync(self, batch_no: str) -> None:
         snapshot_time = batch_no_to_datetime(batch_no)
         payload = await self.rest_client.fetch_clusters()
         clusters = self.mapper.map_clusters(payload, batch_no, snapshot_time)
 
+        await self.redis_repository.clear_stale_batches(self.TASK_NAME, batch_no)
         await self._ensure_current_batch_seeded(batch_no, clusters)
-
-        for pending_batch in await self.redis_repository.list_pending_batches(self.TASK_NAME):
-            if pending_batch == batch_no:
-                continue
-            self._ensure_compensation_task(pending_batch)
-
         await self._process_batch(batch_no, update_status=False)
 
     async def close(self) -> None:
-        await self._cancel_compensation_tasks()
         await self.rest_client.close()
-
-    def _ensure_compensation_task(self, batch_no: str) -> None:
-        task = self._compensation_tasks.get(batch_no)
-        if task and not task.done():
-            return
-
-        task = asyncio.create_task(
-            self._run_compensation_batch(batch_no),
-            name=f"brandmeister.cluster.compensation.{batch_no}",
-        )
-        self._compensation_tasks[batch_no] = task
-
-    async def _run_compensation_batch(self, batch_no: str) -> None:
-        try:
-            await self._process_batch(batch_no, update_status=True)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.error(
-                "BrandMeister 集群补偿批次执行失败：batch_no=%s，错误原因=%s",
-                batch_no,
-                exc,
-                exc_info=True,
-            )
-        finally:
-            current_task = asyncio.current_task()
-            if self._compensation_tasks.get(batch_no) is current_task:
-                self._compensation_tasks.pop(batch_no, None)
-
-    async def _cancel_compensation_tasks(self) -> None:
-        tasks = list(self._compensation_tasks.values())
-        self._compensation_tasks.clear()
-        for task in tasks:
-            task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _ensure_current_batch_seeded(
         self,
@@ -126,7 +81,7 @@ class BrandMeisterClusterService:
                 processed_count += 1
             except Exception as exc:
                 logger.error(
-                    "BrandMeister 集群任务执行失败：batch_no=%s，cluster_id=%s，master_id=%s，错误原因=%s",
+                    "BrandMeister 闆嗙兢浠诲姟鎵ц澶辫触锛歜atch_no=%s锛宑luster_id=%s锛宮aster_id=%s锛岄敊璇師鍥?%s",
                     batch_no,
                     cluster_payload.get("cluster_id"),
                     cluster_payload.get("master_id"),
@@ -163,7 +118,7 @@ class BrandMeisterClusterService:
                 )
             except Exception as exc:
                 logger.error(
-                    "BrandMeister 集群任务执行失败：batch_no=%s，cluster_id样本=%s，错误原因=%s",
+                    "BrandMeister 闆嗙兢浠诲姟鎵ц澶辫触锛歜atch_no=%s锛宑luster_id鏍锋湰=%s锛岄敊璇師鍥?%s",
                     batch_no,
                     self._summarize_cluster_ids(clusters),
                     exc,
@@ -230,7 +185,7 @@ class BrandMeisterClusterService:
     def _summarize_cluster_ids(clusters, limit: int = 5) -> str:
         cluster_ids = [str(cluster.cluster_id) for cluster in clusters[:limit]]
         if not cluster_ids:
-            return "无"
+            return "none"
         if len(clusters) > limit:
-            return f"{', '.join(cluster_ids)} 等{len(clusters)}个集群"
+            return f"{', '.join(cluster_ids)} ... total={len(clusters)}"
         return ", ".join(cluster_ids)

@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 from typing import Any
 
 import aiohttp
 
 from ....config.settings import BrandmeisterSourceConfig, NetworkRuntimeConfig
+from ....utils.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -17,20 +19,24 @@ logger = logging.getLogger(__name__)
 class BrandMeisterRealtimeClient:
     """抓取 BrandMeister infoService 实时列表。"""
 
+    EVENT_MAX_RETRIES = 3
+
     def __init__(
         self,
         source_config: BrandmeisterSourceConfig,
         network_config: NetworkRuntimeConfig,
+        rate_limiter: RateLimiter,
     ) -> None:
         self.source_config = source_config
         self.network_config = network_config
+        self.rate_limiter = rate_limiter
         self.session: aiohttp.ClientSession | None = None
 
     async def fetch_repeater_hotspot_payload(self) -> list[dict[str, Any]]:
-        return await self._emit_event("getList", "list")
+        return await self._fetch_event_payload("getList", "list")
 
     async def fetch_terminal_payload(self) -> list[dict[str, Any]]:
-        return await self._emit_event("getTerminal", "terminal")
+        return await self._fetch_event_payload("getTerminal", "terminal")
 
     async def close(self) -> None:
         if self.session:
@@ -64,6 +70,34 @@ class BrandMeisterRealtimeClient:
         if not isinstance(records, list):
             raise ValueError(f"Unexpected event record type: {type(records).__name__}")
         return records
+
+    async def _fetch_event_payload(
+        self,
+        event_name: str,
+        response_event: str,
+    ) -> list[dict[str, Any]]:
+        last_error: Exception | None = None
+
+        for attempt in range(self.EVENT_MAX_RETRIES):
+            try:
+                return await self._emit_event(event_name, response_event)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "brandmeister.realtime: event failed event=%s attempt=%s/%s error=%s",
+                    response_event,
+                    attempt + 1,
+                    self.EVENT_MAX_RETRIES,
+                    exc,
+                )
+                if attempt < self.EVENT_MAX_RETRIES - 1:
+                    await asyncio.sleep(self.network_config.retry_backoff ** (attempt + 1))
+
+        raise RuntimeError(
+            f"BrandMeister realtime event failed: {response_event}"
+        ) from last_error
 
     async def _handshake(self) -> str:
         response = await self._request(
@@ -101,8 +135,14 @@ class BrandMeisterRealtimeClient:
 
         for attempt in range(self.network_config.max_retries):
             try:
+                await self._wait_for_request_slot()
                 response = await request(self.source_config.realtime_url, **kwargs)
                 if response.status == 429:
+                    logger.warning(
+                        "brandmeister.realtime: rate limited method=%s cooldown=%ss",
+                        method,
+                        self.network_config.cooldown_429,
+                    )
                     response.release()
                     await asyncio.sleep(self.network_config.cooldown_429)
                     continue
@@ -125,3 +165,15 @@ class BrandMeisterRealtimeClient:
             timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
             self.session = aiohttp.ClientSession(timeout=timeout)
         return self.session
+
+    async def _wait_for_request_slot(self) -> None:
+        while not await self.rate_limiter.can_make_request():
+            wait_seconds = max(self.rate_limiter.get_remaining_time(), 0.1)
+            await asyncio.sleep(wait_seconds)
+
+        delay = random.uniform(
+            self.network_config.request_delay_min,
+            self.network_config.request_delay_max,
+        )
+        if delay > 0:
+            await asyncio.sleep(delay)

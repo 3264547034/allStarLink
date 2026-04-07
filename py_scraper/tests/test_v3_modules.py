@@ -369,6 +369,7 @@ class TestV3Modules(unittest.TestCase):
             graph_storage_manager=FakeGraphManager(),
             priority_queue=FakePriorityQueue(),
             rate_limiter=FakeRateLimiter(),
+            brandmeister_rate_limiter=FakeRateLimiter(),
             batch_manager=FakeBatchManager(),
         )
 

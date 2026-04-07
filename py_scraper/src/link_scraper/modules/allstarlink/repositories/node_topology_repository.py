@@ -87,14 +87,6 @@ class NodeTopologyGraphRepository:
             unique_id=unique_id,
             properties=properties,
         )
-        logger.info(
-            "node_topology: Neo4j 节点同步完成 node_id=%s unique_id=%s mode=replace nodes_created=%s properties_set=%s",
-            node.node_id,
-            unique_id,
-            _counter_value(summary, "nodes_created"),
-            _counter_value(summary, "properties_set"),
-        )
-
     async def upsert_topology(self, node_id: str, connections: List[GraphConnectionRecord]) -> None:
         valid_connections = [conn for conn in connections if conn.validate()]
         if not valid_connections:
@@ -206,20 +198,6 @@ class NodeTopologyGraphRepository:
                 )
                 created_count = _counter_value(summary, "relationships_created")
 
-        logger.info(
-            "node_topology: Neo4j 拓扑同步完成 node_id=%s valid_connections=%s matched_existing=%s relationships_created=%s",
-            node_id,
-            len(valid_connections),
-            len(to_update),
-            created_count,
-        )
-        if updated_count:
-            logger.info(
-                "node_topology: Neo4j 关系属性更新完成 node_id=%s properties_set=%s",
-                node_id,
-                updated_count,
-            )
-
     async def delete_node_by_unique_id(self, unique_id: str) -> bool:
         relation_summary = await self.neo4j_manager.execute_write(
             """
@@ -308,14 +286,6 @@ class NodeTopologyDimNodeRepository:
             """,
             params,
         )
-        if update_current_link_count:
-            logger.info(
-                "node_topology: MySQL 维表更新完成 node_id=%s update_current_link_count=%s",
-                node.node_id,
-                update_current_link_count,
-            )
-
-
 class NodeTopologyOdsRepository:
     """封装 `node_topology` 任务的 ODS 写入语义。"""
 
@@ -379,14 +349,6 @@ class NodeTopologyOdsRepository:
             """,
             params,
         )
-        logger.info(
-            "node_topology: MySQL ODS 插入完成 node_id=%s batch_no=%s linked_nodes=%s",
-            detail.node_id,
-            detail.batch_no,
-            len(detail.linked_nodes or []),
-        )
-
-
 @dataclass
 class NodeTopologyRepositories:
     """聚合 `node_topology` 任务所需的全部 repository。"""
