@@ -21,12 +21,12 @@ class BrandMeisterDeviceMasterService:
         self.realtime_client = BrandMeisterRealtimeClient(
             context.settings.brandmeister.source,
             context.settings.network,
-            context.brandmeister_rate_limiter,
+            context.bm_device_master_rate_limiter,
         )
         self.rest_client = BrandMeisterRestClient(
             context.settings.brandmeister.source,
             context.settings.network,
-            context.brandmeister_rate_limiter,
+            context.bm_device_master_rate_limiter,
         )
         self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)

@@ -26,7 +26,7 @@ class BrandMeisterClusterService:
         self.rest_client = BrandMeisterRestClient(
             context.settings.brandmeister.source,
             context.settings.network,
-            context.brandmeister_rate_limiter,
+            context.bm_cluster_rate_limiter,
         )
         self.redis_repository = BrandMeisterRedisRepository(context.redis_client)
         self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)

@@ -44,7 +44,7 @@ class BrandMeisterTalkgroupService:
         self.rest_client = BrandMeisterRestClient(
             context.settings.brandmeister.source,
             context.settings.network,
-            context.brandmeister_rate_limiter,
+            context.bm_talkgroup_rate_limiter,
         )
         self.batch_size = max(1, context.settings.brandmeister.source.talkgroup_batch_size)
         self.parallel_workers = max(1, getattr(context.settings.brandmeister, "max_parallel_jobs", 1))

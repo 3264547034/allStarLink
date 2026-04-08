@@ -50,7 +50,15 @@ class AppContainer:
             max_requests=self.settings.network.rate_limit,
             time_window=self.settings.network.rate_limit_window,
         )
-        brandmeister_rate_limiter = RateLimiter(
+        bm_device_master_rate_limiter = RateLimiter(
+            max_requests=self.settings.network.rate_limit,
+            time_window=self.settings.network.rate_limit_window,
+        )
+        bm_cluster_rate_limiter = RateLimiter(
+            max_requests=self.settings.network.rate_limit,
+            time_window=self.settings.network.rate_limit_window,
+        )
+        bm_talkgroup_rate_limiter = RateLimiter(
             max_requests=self.settings.network.rate_limit,
             time_window=self.settings.network.rate_limit_window,
         )
@@ -64,7 +72,9 @@ class AppContainer:
             graph_storage_manager=graph_storage_manager,
             priority_queue=priority_queue,
             rate_limiter=rate_limiter,
-            brandmeister_rate_limiter=brandmeister_rate_limiter,
+            bm_device_master_rate_limiter=bm_device_master_rate_limiter,
+            bm_cluster_rate_limiter=bm_cluster_rate_limiter,
+            bm_talkgroup_rate_limiter=bm_talkgroup_rate_limiter,
             batch_manager=batch_manager,
         )
 
