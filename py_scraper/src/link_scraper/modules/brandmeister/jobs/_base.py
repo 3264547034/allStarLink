@@ -27,6 +27,7 @@ class BrandMeisterBaseJob:
 
     async def start(self) -> None:
         self._running = True
+        logger.info("%s：任务启动", self.name)
         while self._running:
             action = await self._decide_next_action()
             if action == "sleep":
@@ -42,9 +43,11 @@ class BrandMeisterBaseJob:
         batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
 
         try:
+            logger.info("%s：开始执行当前批次，batch_no=%s", self.name, batch_no)
             await self.redis_repository.set_task_status(self.task_name, batch_no, "RUNNING")
             await self.service.capture_and_sync(batch_no)
             await self.redis_repository.set_task_status(self.task_name, batch_no, "SUCCESS")
+            logger.info("%s：当前批次执行完成，batch_no=%s", self.name, batch_no)
         except Exception as exc:
             await self.redis_repository.set_task_status(
                 self.task_name,
@@ -52,12 +55,14 @@ class BrandMeisterBaseJob:
                 "FAILED",
                 last_error=str(exc),
             )
+            logger.error("%s：当前批次执行失败，batch_no=%s，错误原因=%s", self.name, batch_no, exc, exc_info=True)
             raise
         return True
 
     async def shutdown(self) -> None:
         self._running = False
         await self.service.close()
+        logger.info("%s：任务停止", self.name)
 
     async def _decide_next_action(self) -> str:
         batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()

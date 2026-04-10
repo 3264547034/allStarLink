@@ -34,8 +34,10 @@ class BrandMeisterClusterService:
 
     async def capture_and_sync(self, batch_no: str) -> None:
         snapshot_time = batch_no_to_datetime(batch_no)
+        logger.info("BrandMeister 集群任务：开始抓取集群列表，batch_no=%s", batch_no)
         payload = await self.rest_client.fetch_clusters()
         clusters = self.mapper.map_clusters(payload, batch_no, snapshot_time)
+        logger.info("BrandMeister 集群任务：集群列表抓取完成，batch_no=%s，集群数=%s", batch_no, len(clusters))
 
         await self.redis_repository.clear_stale_batches(self.TASK_NAME, batch_no)
         await self._ensure_current_batch_seeded(batch_no, clusters)
@@ -68,6 +70,7 @@ class BrandMeisterClusterService:
     async def _process_batch(self, batch_no: str, update_status: bool) -> None:
         clusters = []
         processed_count = 0
+        logger.info("BrandMeister 集群任务：开始处理队列，batch_no=%s", batch_no)
 
         while True:
             cluster_payload = await self.redis_repository.dequeue_json_retry_item(self.TASK_NAME, batch_no)
@@ -81,7 +84,7 @@ class BrandMeisterClusterService:
                 processed_count += 1
             except Exception as exc:
                 logger.error(
-                    "BrandMeister 闆嗙兢浠诲姟鎵ц澶辫触锛歜atch_no=%s锛宑luster_id=%s锛宮aster_id=%s锛岄敊璇師鍥?%s",
+                    "BrandMeister 集群任务：队列项反序列化失败，batch_no=%s，cluster_id=%s，master_id=%s，错误原因=%s",
                     batch_no,
                     cluster_payload.get("cluster_id"),
                     cluster_payload.get("master_id"),
@@ -111,6 +114,7 @@ class BrandMeisterClusterService:
 
         if clusters:
             try:
+                logger.info("BrandMeister 集群任务：开始批量落库，batch_no=%s，集群数=%s", batch_no, len(clusters))
                 await self.mysql_repository.persist_cluster_snapshot(clusters)
                 await self.graph_repository.upsert_clusters(clusters)
                 await self.graph_repository.sync_cluster_master_edges(
@@ -118,7 +122,7 @@ class BrandMeisterClusterService:
                 )
             except Exception as exc:
                 logger.error(
-                    "BrandMeister 闆嗙兢浠诲姟鎵ц澶辫触锛歜atch_no=%s锛宑luster_id鏍锋湰=%s锛岄敊璇師鍥?%s",
+                    "BrandMeister 集群任务：批量落库失败，batch_no=%s，cluster_id样本=%s，错误原因=%s",
                     batch_no,
                     self._summarize_cluster_ids(clusters),
                     exc,
@@ -140,6 +144,7 @@ class BrandMeisterClusterService:
                 "SUCCESS",
                 done_count=processed_count,
             )
+        logger.info("BrandMeister 集群任务：处理完成，batch_no=%s，处理集群数=%s", batch_no, processed_count)
 
     @staticmethod
     def _serialize_cluster(cluster) -> dict:

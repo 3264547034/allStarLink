@@ -7,10 +7,12 @@ from datetime import datetime
 
 from src.link_scraper.modules.allstarlink.models.domain import CanonicalNode, CanonicalNodeBundle
 from src.link_scraper.modules.allstarlink.models.domain.node_list_snapshot import NodeListSnapshot
+from src.link_scraper.modules.allstarlink.models.domain.node_online_list_item import NodeOnlineListItem
 from src.link_scraper.modules.allstarlink.models.payload import AslNodeDetailsPayload
 from src.link_scraper.modules.allstarlink.repositories.node_topology_repository import (
     NodeTopologyRepositories,
 )
+from src.link_scraper.modules.allstarlink.services.node_list_snapshot_service import NodeListSnapshotService
 from src.link_scraper.modules.allstarlink.services.node_topology_worker import NodeTopologyWorker
 from src.link_scraper.modules.allstarlink.services.node_topology_parse_service import (
     NodeTopologyParseService,
@@ -114,6 +116,16 @@ class FakeSnapshotRepository:
                 connected_node_count=self.summary.connected_node_count,
             )
         return self.summary
+
+
+class FakeNodeListSnapshotRepository:
+    def __init__(self, geo_map=None) -> None:
+        self.geo_map = geo_map or {}
+        self.calls = []
+
+    async def get_dim_nodes_geo_map(self, items):
+        self.calls.append([item.node_id for item in items])
+        return self.geo_map
 
 
 class TestServices(unittest.IsolatedAsyncioTestCase):
@@ -299,3 +311,121 @@ class TestServices(unittest.IsolatedAsyncioTestCase):
         await worker.process_queue()
 
         self.assertEqual(snapshot_repository.updated, [("202603130001", "success")])
+
+    async def test_node_list_snapshot_service_skips_geo_update_when_values_unchanged(self) -> None:
+        service = NodeListSnapshotService.__new__(NodeListSnapshotService)
+        service.repository = FakeNodeListSnapshotRepository(
+            {
+                1001: {
+                    "latitude": 39.1,
+                    "longitude": 116.2,
+                    "country": "CN",
+                    "continent": "Asia",
+                    "city": "Beijing",
+                }
+            }
+        )
+
+        items = [
+            NodeOnlineListItem(
+                node_id=1001,
+                batch_no="2026041015",
+                callsign="BG1AAA",
+                frequency="438.500",
+                tone="88.5",
+                location="Beijing",
+                country="China",
+                site_name="Site",
+                affiliation="Club",
+                connections=3,
+                latitude=39.1,
+                longitude=116.2,
+                geo_country_code="CN",
+                continent="Asia",
+                city="Beijing",
+            )
+        ]
+
+        changed_items = await service._filter_geo_changed_items(items)
+
+        self.assertEqual(changed_items, [])
+        self.assertEqual(service.repository.calls, [[1001]])
+
+    async def test_node_list_snapshot_service_keeps_only_geo_changed_items(self) -> None:
+        service = NodeListSnapshotService.__new__(NodeListSnapshotService)
+        service.repository = FakeNodeListSnapshotRepository(
+            {
+                1001: {
+                    "latitude": 39.1,
+                    "longitude": 116.2,
+                    "country": "CN",
+                    "continent": "Asia",
+                    "city": "Beijing",
+                },
+                1002: {
+                    "latitude": 31.2,
+                    "longitude": 121.5,
+                    "country": "CN",
+                    "continent": "Asia",
+                    "city": "Shanghai",
+                },
+            }
+        )
+
+        items = [
+            NodeOnlineListItem(
+                node_id=1001,
+                batch_no="2026041015",
+                callsign="BG1AAA",
+                frequency="438.500",
+                tone="88.5",
+                location="Beijing",
+                country="China",
+                site_name="Site",
+                affiliation="Club",
+                connections=3,
+                latitude=39.1,
+                longitude=116.2,
+                geo_country_code="CN",
+                continent="Asia",
+                city="Beijing",
+            ),
+            NodeOnlineListItem(
+                node_id=1002,
+                batch_no="2026041015",
+                callsign="BG4BBB",
+                frequency="439.500",
+                tone="88.5",
+                location="Shanghai",
+                country="China",
+                site_name="Site",
+                affiliation="Club",
+                connections=4,
+                latitude=31.25,
+                longitude=121.5,
+                geo_country_code="CN",
+                continent="Asia",
+                city="Shanghai",
+            ),
+            NodeOnlineListItem(
+                node_id=1003,
+                batch_no="2026041015",
+                callsign="BG7CCC",
+                frequency="430.500",
+                tone="88.5",
+                location="Shenzhen",
+                country="China",
+                site_name="Site",
+                affiliation="Club",
+                connections=2,
+                latitude=22.54,
+                longitude=114.06,
+                geo_country_code="CN",
+                continent="Asia",
+                city="Shenzhen",
+            ),
+        ]
+
+        changed_items = await service._filter_geo_changed_items(items)
+
+        self.assertEqual([item.node_id for item in changed_items], [1002, 1003])

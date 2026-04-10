@@ -194,6 +194,18 @@ class FakeTalkgroupMySQLRepository:
         self.batch_sizes.append(len(talkgroups))
 
 
+class SlowTalkgroupMySQLRepository(FakeTalkgroupMySQLRepository):
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = asyncio.Event()
+        self.allow_finish = asyncio.Event()
+
+    async def upsert_talkgroup_snapshots(self, talkgroups):
+        self.batch_sizes.append(len(talkgroups))
+        self.started.set()
+        await self.allow_finish.wait()
+
+
 class FailingClusterMySQLRepository(FakeClusterMySQLRepository):
     async def persist_cluster_snapshot(self, clusters):
         raise RuntimeError("集群落库失败")
@@ -589,6 +601,32 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
             await service.redis_repository.get_retry_size(service.TASK_NAME, "2026040310"),
             0,
         )
+
+    async def test_talkgroup_service_enqueues_next_flush_while_previous_flush_running(self) -> None:
+        context = build_brandmeister_context(talkgroup_batch_size=1)
+        service = BrandMeisterTalkgroupService(context)
+        service.rest_client = FakeTalkgroupRestClient(
+            {"91": "World Wide", "92": "Regional"},
+            {
+                91: [{"id": 1001, "slot": 1}],
+                92: [{"id": 1002, "slot": 2}],
+            },
+        )
+        service.mysql_repository = SlowTalkgroupMySQLRepository()
+        service.graph_repository = FakeGraphRepository()
+
+        task = asyncio.create_task(service.capture_and_sync("2026040310"))
+        await asyncio.wait_for(service.mysql_repository.started.wait(), timeout=1.0)
+        self.assertEqual(
+            await service.redis_repository.get_queue_size(service.TASK_NAME, "2026040310"),
+            0,
+        )
+
+        service.mysql_repository.allow_finish.set()
+        await task
+
+        self.assertEqual(service.mysql_repository.batch_sizes, [1, 1])
+        self.assertEqual(service.graph_repository.talkgroup_batches, [[91], [92]])
 
     async def test_talkgroup_service_clears_stale_batches_before_current_batch(self) -> None:
         context = build_brandmeister_context(talkgroup_batch_size=2)

@@ -88,6 +88,11 @@ class AppScheduler:
                 raise
             except Exception:
                 cooldown_seconds = self._get_cooldown_seconds(job)
+                if job.name == "brandmeister.talkgroup":
+                    logger.warning(
+                        "brandmeister.talkgroup: 消费队列处理失败，进入冷却，%s 秒后重试",
+                        cooldown_seconds,
+                    )
                 logger.exception("Continuous job %s failed; cooling down for %s seconds", job.name, cooldown_seconds)
                 self._set_next_run(job.name, cooldown_seconds)
                 await asyncio.sleep(cooldown_seconds)

@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import random
+import time
+from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 
 from ....config.settings import NetworkRuntimeConfig
@@ -14,6 +16,68 @@ from .node_topology_fetch_service import NodeTopologyFetchService
 from .node_topology_parse_service import NodeTopologyParseService
 
 logger = logging.getLogger(__name__)
+
+
+class NodeTopologyRequestCoordinator:
+    """统一控制节点详情请求的并发数与启动节奏。"""
+
+    def __init__(
+        self,
+        rate_limiter: RateLimiter,
+        network_config: NetworkRuntimeConfig,
+        max_inflight_requests: int,
+    ) -> None:
+        self.rate_limiter = rate_limiter
+        self.network_config = network_config
+        self.semaphore = asyncio.Semaphore(max_inflight_requests)
+        self._start_lock = asyncio.Lock()
+        self._next_start_at = 0.0
+
+    @asynccontextmanager
+    async def request_slot(self, worker_name: str, node_id: int):
+        """按共享节奏发放请求槽位，确保启动时刻错峰。"""
+
+        await self.semaphore.acquire()
+        try:
+            # 1. 先占用一个并发槽位，限制同时在飞的请求数。
+            # 2. 再等待共享节拍器放行，保证请求启动时刻按 0.3-0.5 秒错开。
+            # 3. 最后叠加共享限流器校验，确保总请求数不超过全局上限。
+            await self._wait_for_turn(worker_name, node_id)
+            yield
+        finally:
+            self.semaphore.release()
+
+    async def _wait_for_turn(self, worker_name: str, node_id: int) -> None:
+        while True:
+            wait_seconds = 0.0
+            async with self._start_lock:
+                now = time.monotonic()
+                wait_seconds = max(0.0, self._next_start_at - now)
+                if wait_seconds > 0:
+                    pass
+                elif not await self.rate_limiter.can_make_request():
+                    wait_seconds = max(self.rate_limiter.get_remaining_time(), 0.1)
+                    logger.debug(
+                        "node_topology: %s 请求节点 %s 时命中共享限流器，%.2f 秒后重试",
+                        worker_name,
+                        node_id,
+                        wait_seconds,
+                    )
+                else:
+                    interval_seconds = random.uniform(
+                        self.network_config.request_delay_min,
+                        self.network_config.request_delay_max,
+                    )
+                    self._next_start_at = now + interval_seconds
+                    logger.debug(
+                        "node_topology: %s 获取节点 %s 请求许可成功，下次最早启动间隔=%.2f秒",
+                        worker_name,
+                        node_id,
+                        interval_seconds,
+                    )
+                    return
+
+            await asyncio.sleep(wait_seconds or 0.1)
 
 
 class NodeTopologyWorker:
@@ -30,6 +94,8 @@ class NodeTopologyWorker:
         ods_service,
         repositories: NodeTopologyRepositories,
         snapshot_repository=None,
+        worker_name: str = "worker-1",
+        request_coordinator: NodeTopologyRequestCoordinator | None = None,
     ) -> None:
         self.redis_queue = redis_queue
         self.network_config = network_config
@@ -40,6 +106,8 @@ class NodeTopologyWorker:
         self.ods_service = ods_service
         self.repositories = repositories
         self.snapshot_repository = snapshot_repository
+        self.worker_name = worker_name
+        self.request_coordinator = request_coordinator
         self.current_batch_no: Optional[str] = None
         self._success_marked_batch_no: Optional[str] = None
 
@@ -47,43 +115,56 @@ class NodeTopologyWorker:
         self.current_batch_no = batch_no
         if self._success_marked_batch_no != batch_no:
             self._success_marked_batch_no = None
-        logger.info("node_topology: worker 当前批次号设为 %s", batch_no)
+        logger.info("node_topology: %s 当前批次号设为 %s", self.worker_name, batch_no)
 
     async def start(self) -> None:
-        logger.info("node_topology: worker 启动")
+        logger.info("node_topology: %s 启动", self.worker_name)
         while True:
             try:
                 await self.process_queue()
                 await asyncio.sleep(1)
             except Exception as exc:
-                logger.error("node_topology: worker 运行异常: %s", exc, exc_info=True)
+                logger.error("node_topology: %s 运行异常: %s", self.worker_name, exc, exc_info=True)
                 await asyncio.sleep(10)
 
     async def process_queue(self) -> None:
         await self._sync_batch_no_from_summary()
-
-        if not await self.rate_limiter.can_make_request():
-            await asyncio.sleep(1)
-            return
 
         node_id = await self.redis_queue.dequeue()
         if not node_id:
             await self._maybe_mark_current_batch_success()
             return
 
-        delay = random.uniform(
-            self.network_config.request_delay_min,
-            self.network_config.request_delay_max,
+        queue_size = await self.redis_queue.get_size()
+        logger.info(
+            "node_topology: %s 取出节点详情任务，node_id=%s，剩余队列=%s",
+            self.worker_name,
+            node_id,
+            queue_size,
         )
-        await asyncio.sleep(delay)
 
         try:
-            node_data = await self.fetch_service.fetch_node_detail(node_id)
+            # 1. 请求启动时刻由共享协调器统一调度，避免多个 worker 同时抢发请求。
+            # 2. 协调器保证最多 3 个请求并发在飞，并按 0.3-0.5 秒节奏错峰启动。
+            # 3. 请求完成后立即释放请求槽位，后续数据库写入不占用请求并发。
+            if self.request_coordinator is not None:
+                async with self.request_coordinator.request_slot(self.worker_name, int(node_id)):
+                    node_data = await self.fetch_service.fetch_node_detail(node_id)
+            else:
+                node_data = await self.fetch_service.fetch_node_detail(node_id)
             if not node_data:
+                logger.info("node_topology: %s 节点详情为空，node_id=%s", self.worker_name, node_id)
                 return
             await self._update_databases(node_data)
+            logger.info("node_topology: %s 节点详情处理完成，node_id=%s", self.worker_name, node_id)
         except Exception as exc:
-            logger.error("node_topology: 处理节点 %s 失败 - %s", node_id, exc, exc_info=True)
+            logger.error(
+                "node_topology: %s 处理节点 %s 失败 - %s",
+                self.worker_name,
+                node_id,
+                exc,
+                exc_info=True,
+            )
 
     async def _update_databases(self, data: Dict[str, Any] | AslNodeDetailsPayload) -> None:
         stats = self._get_stats(data)

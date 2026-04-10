@@ -127,6 +127,7 @@ class AllStarLinkRuntimeConfig(SourceRuntimeConfig):
     """AllStarLink 模块配置。"""
 
     source: AllStarLinkSourceConfig
+    network: NetworkRuntimeConfig
     tasks: AllStarLinkTasksConfig
 
 
@@ -199,13 +200,13 @@ class Settings:
                 charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
             ),
             network=NetworkRuntimeConfig(
-                rate_limit=int(os.getenv("RATE_LIMIT", "120")),
+                rate_limit=int(os.getenv("RATE_LIMIT", "60")),
                 rate_limit_window=int(os.getenv("RATE_LIMIT_WINDOW", "60")),
                 max_retries=int(os.getenv("MAX_RETRIES", "3")),
                 retry_backoff=int(os.getenv("RETRY_BACKOFF", "2")),
                 cooldown_429=int(os.getenv("COOLDOWN_429", "60")),
-                request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.3")),
-                request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "0.5")),
+                request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.8")),
+                request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "1.0")),
                 request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
             ),
             priority=PriorityConfig(
@@ -236,6 +237,25 @@ class Settings:
                     asl_online_count_url=os.getenv(
                         "ALLSTARLINK_ONLINE_COUNT_URL",
                         "https://www.allstarlink.org/starwars.php?total=1&1773825672828",
+                    ),
+                ),
+                network=NetworkRuntimeConfig(
+                    rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "40")),
+                    rate_limit_window=int(os.getenv("ALLSTARLINK_RATE_LIMIT_WINDOW", "60")),
+                    max_retries=int(os.getenv("ALLSTARLINK_MAX_RETRIES", os.getenv("MAX_RETRIES", "3"))),
+                    retry_backoff=int(
+                        os.getenv("ALLSTARLINK_RETRY_BACKOFF", os.getenv("RETRY_BACKOFF", "2"))
+                    ),
+                    cooldown_429=int(
+                        os.getenv("ALLSTARLINK_COOLDOWN_429", os.getenv("COOLDOWN_429", "60"))
+                    ),
+                    request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "1.3")),
+                    request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "1.5")),
+                    request_timeout_seconds=float(
+                        os.getenv(
+                            "ALLSTARLINK_REQUEST_TIMEOUT_SECONDS",
+                            os.getenv("REQUEST_TIMEOUT_SECONDS", "60"),
+                        )
                     ),
                 ),
                 tasks=AllStarLinkTasksConfig(
@@ -338,7 +358,7 @@ class Settings:
                         os.getenv("BRANDMEISTER_REQUEST_TIMEOUT_SECONDS", "300")
                     ),
                     talkgroup_batch_size=int(
-                        os.getenv("BRANDMEISTER_TALKGROUP_BATCH_SIZE", "100")
+                        os.getenv("BRANDMEISTER_TALKGROUP_BATCH_SIZE", "20")
                     ),
                 ),
                 tasks=BrandmeisterTasksConfig(

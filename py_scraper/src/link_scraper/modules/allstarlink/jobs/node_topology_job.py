@@ -36,7 +36,13 @@ class NodeTopologyJob:
         self._running = True
         await self._sync_worker_batch_from_summary()
 
-        worker_task = asyncio.create_task(self.runtime.worker.start(), name=f"{self.name}.worker")
+        # 1. 启动多个并发 worker，共享限流器和同一个节点详情队列。
+        # 2. 每个 worker 独立消费节点详情，但总请求速率仍由共享 limiter 控制。
+        # 3. 退出时统一取消所有 worker，避免残留后台任务。
+        worker_tasks = [
+            asyncio.create_task(worker.start(), name=f"{self.name}.worker.{index + 1}")
+            for index, worker in enumerate(self.runtime.workers)
+        ]
         try:
             while self._running:
                 await self.run_once()
@@ -44,8 +50,9 @@ class NodeTopologyJob:
             logger.info("Node topology job cancelled")
             raise
         finally:
-            worker_task.cancel()
-            await asyncio.gather(worker_task, return_exceptions=True)
+            for worker_task in worker_tasks:
+                worker_task.cancel()
+            await asyncio.gather(*worker_tasks, return_exceptions=True)
 
     async def run_once(self) -> None:
         """同步 worker 批次，并在空闲时等待下一轮小时快照。"""
@@ -60,11 +67,12 @@ class NodeTopologyJob:
                 and summary.batch_no == self.state.current_batch_no
                 and summary.status == "success"
             ):
+                wait_seconds = self._calculate_seconds_to_next_hour()
                 logger.info(
                     "node_topology: 当前批次已完成且队列为空，等待下一小时快照 batch_no=%s",
                     self.state.current_batch_no,
                 )
-                await asyncio.sleep(self._calculate_seconds_to_next_hour())
+                await asyncio.sleep(wait_seconds)
                 return
 
             await asyncio.sleep(10)
@@ -79,7 +87,11 @@ class NodeTopologyJob:
 
         if summary.batch_no != self.state.current_batch_no:
             self.state.current_batch_no = summary.batch_no
-            self.runtime.worker.set_batch_no(summary.batch_no)
+            # 1. 批次切换时，将最新 batch_no 同步到所有并发 worker。
+            # 2. 所有 worker 必须使用同一个批次号，避免写入批次不一致。
+            # 3. 统一同步后再继续消费当前小时队列。
+            for worker in self.runtime.workers:
+                worker.set_batch_no(summary.batch_no)
 
     def _calculate_seconds_to_next_hour(self) -> int:
         """计算当前时间到下一个整点小时的秒数。

@@ -46,9 +46,9 @@ class AppContainer:
         await relational_storage_manager.initialize()
 
         priority_queue = RedisPriorityQueue(redis_client, "allstarlink")
-        rate_limiter = RateLimiter(
-            max_requests=self.settings.network.rate_limit,
-            time_window=self.settings.network.rate_limit_window,
+        allstarlink_rate_limiter = RateLimiter(
+            max_requests=self.settings.allstarlink.network.rate_limit,
+            time_window=self.settings.allstarlink.network.rate_limit_window,
         )
         bm_device_master_rate_limiter = RateLimiter(
             max_requests=self.settings.network.rate_limit,
@@ -71,7 +71,7 @@ class AppContainer:
             relational_storage_manager=relational_storage_manager,
             graph_storage_manager=graph_storage_manager,
             priority_queue=priority_queue,
-            rate_limiter=rate_limiter,
+            allstarlink_rate_limiter=allstarlink_rate_limiter,
             bm_device_master_rate_limiter=bm_device_master_rate_limiter,
             bm_cluster_rate_limiter=bm_cluster_rate_limiter,
             bm_talkgroup_rate_limiter=bm_talkgroup_rate_limiter,

@@ -35,6 +35,7 @@ class BrandMeisterDeviceMasterService:
     async def capture_and_sync(self, batch_no: str) -> None:
         snapshot_time = batch_no_to_datetime(batch_no)
         try:
+            logger.info("BrandMeister 设备主站任务：开始抓取基础设备与主站列表，batch_no=%s", batch_no)
             list_payload = await self.realtime_client.fetch_repeater_hotspot_payload()
             terminal_payload = await self.realtime_client.fetch_terminal_payload()
             devices = self.mapper.map_realtime_devices(
@@ -44,6 +45,12 @@ class BrandMeisterDeviceMasterService:
                 snapshot_time,
             )
             masters_payload = await self.rest_client.fetch_masters()
+            logger.info(
+                "BrandMeister 设备主站任务：基础数据抓取完成，batch_no=%s，设备数=%s，主站数=%s",
+                batch_no,
+                len(devices),
+                len(masters_payload),
+            )
         except Exception as exc:
             logger.error(
                 "BrandMeister 设备主站任务执行失败：batch_no=%s，涉及节点=%s，涉及主站=%s，错误原因=%s",
@@ -57,6 +64,7 @@ class BrandMeisterDeviceMasterService:
 
         detail_payloads: list[dict] = []
         connections_by_master: dict[int, int] = {}
+        logger.info("BrandMeister 设备主站任务：开始逐个抓取主站下设备详情，batch_no=%s", batch_no)
         for master in masters_payload:
             master_id = master.get("id")
             if master_id is None:
@@ -76,6 +84,11 @@ class BrandMeisterDeviceMasterService:
             detail_payloads.extend(master_devices)
 
         try:
+            logger.info(
+                "BrandMeister 设备主站任务：开始处理并落库，batch_no=%s，设备详情数=%s",
+                batch_no,
+                len(detail_payloads),
+            )
             self.mapper.merge_device_details(devices, detail_payloads)
             await self._enrich_devices(devices)
             masters = self.mapper.map_masters(
@@ -91,6 +104,12 @@ class BrandMeisterDeviceMasterService:
             await self.graph_repository.upsert_devices(devices)
             await self.graph_repository.sync_device_master_edges(
                 self.mapper.map_device_master_relations(devices)
+            )
+            logger.info(
+                "BrandMeister 设备主站任务：处理完成，batch_no=%s，设备数=%s，主站数=%s",
+                batch_no,
+                len(devices),
+                len(masters),
             )
         except Exception as exc:
             logger.error(

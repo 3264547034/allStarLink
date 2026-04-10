@@ -101,6 +101,42 @@ class NodeListSnapshotRepository:
             log_prefix="node_list_snapshot: online_list 批量写入",
         )
 
+    async def get_dim_nodes_geo_map(self, items: list[NodeOnlineListItem]) -> dict[int, dict]:
+        """批量查询 dim_nodes 中当前在线节点的地理字段。"""
+
+        if not items:
+            return {}
+
+        # 1. 先抽取并去重当前在线节点 ID，避免重复查询。
+        node_ids = sorted({int(item.node_id) for item in items})
+        node_ids_sql = ",".join(str(node_id) for node_id in node_ids)
+
+        # 2. 只查询本轮在线节点对应的地理字段，避免扫全表。
+        query = f"""
+            SELECT node_id, latitude, longitude, country, continent, city
+            FROM dim_nodes
+            WHERE node_id IN ({node_ids_sql})
+        """
+        rows = await self.mysql_manager.execute_query(query) or []
+
+        # 3. 转成 node_id -> 字段字典，供 service 层做差异比较。
+        result = {
+            int(row["node_id"]): {
+                "latitude": row.get("latitude"),
+                "longitude": row.get("longitude"),
+                "country": row.get("country"),
+                "continent": row.get("continent"),
+                "city": row.get("city"),
+            }
+            for row in rows
+        }
+        logger.info(
+            "node_list_snapshot: dim_nodes_geo 当前值查询完成，在线节点数=%s，命中节点数=%s",
+            len(node_ids),
+            len(result),
+        )
+        return result
+
     async def update_dim_nodes_geo(self, items: list[NodeOnlineListItem]) -> None:
         query = """
             UPDATE dim_nodes

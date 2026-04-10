@@ -368,7 +368,7 @@ class TestV3Modules(unittest.TestCase):
             relational_storage_manager=FakeMySQLManager(),
             graph_storage_manager=FakeGraphManager(),
             priority_queue=FakePriorityQueue(),
-            rate_limiter=FakeRateLimiter(),
+            allstarlink_rate_limiter=FakeRateLimiter(),
             bm_device_master_rate_limiter=FakeRateLimiter(),
             bm_cluster_rate_limiter=FakeRateLimiter(),
             bm_talkgroup_rate_limiter=FakeRateLimiter(),
@@ -463,6 +463,15 @@ class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
+    def test_runtime_builds_three_workers_with_shared_rate_limiter(self) -> None:
+        context = TestV3Modules().build_context()
+        job = NodeTopologyJob(context)
+
+        self.assertEqual(len(job.runtime.workers), 3)
+        self.assertTrue(
+            all(worker.rate_limiter is context.allstarlink_rate_limiter for worker in job.runtime.workers)
+        )
+
     def test_calculate_seconds_to_next_hour_rounds_up_at_hour_boundary(self) -> None:
         expected_now = datetime(2026, 3, 27, 22, 59, 58, 398000)
 
@@ -540,7 +549,7 @@ class TestAllStarLinkNodeListSnapshotService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot.batch_no, "2026032010")
         self.assertEqual(context.priority_queue.tasks, [(2105, 3)])
         self.assertEqual(context.priority_queue.cleared, 1)
-        self.assertEqual(len(context.relational_storage_manager.queries), 1)
+        self.assertEqual(len(context.relational_storage_manager.queries), 2)
         await service.close()
 
 

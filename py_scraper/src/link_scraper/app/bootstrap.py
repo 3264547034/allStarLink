@@ -70,13 +70,13 @@ def apply_runtime_overrides(
     cooldown: int | None = None,
 ) -> Settings:
     if rate_limit is not None:
-        settings.network.rate_limit = rate_limit
+        settings.allstarlink.network.rate_limit = rate_limit
     if delay_max is not None:
-        settings.network.request_delay_max = delay_max
+        settings.allstarlink.network.request_delay_max = delay_max
     if delay_min is not None:
-        settings.network.request_delay_min = delay_min
+        settings.allstarlink.network.request_delay_min = delay_min
     if cooldown is not None:
-        settings.network.cooldown_429 = cooldown
+        settings.allstarlink.network.cooldown_429 = cooldown
     return settings
 
 

@@ -88,7 +88,11 @@ class NodeListSnapshotService:
 
         if items:
             await self.repository.insert_online_list(items)
-            await self.repository.update_dim_nodes_geo(items)
+            geo_changed_items = await self._filter_geo_changed_items(items)
+            if geo_changed_items:
+                await self.repository.update_dim_nodes_geo(geo_changed_items)
+            else:
+                logger.info("node_list_snapshot: 本轮无地理字段变化，跳过 dim_nodes_geo 更新")
 
         logger.info(
             "Captured node list snapshot: source=%s batch_no=%s status=%s node_count=%s connected_nodes=%s",
@@ -163,6 +167,80 @@ class NodeListSnapshotService:
                 )
         finally:
             await self.context.priority_queue.release_batch_lock()
+
+    async def _filter_geo_changed_items(
+        self,
+        items: list[NodeOnlineListItem],
+    ) -> list[NodeOnlineListItem]:
+        """仅保留地理字段发生变化的节点。"""
+
+        if not items:
+            return []
+
+        # 1. 批量读取 dim_nodes 当前地理字段，避免逐条查库。
+        current_geo_map = await self.repository.get_dim_nodes_geo_map(items)
+
+        # 2. 逐条比较经纬度与地理增强字段，只保留确实发生变化的节点。
+        changed_items = [
+            item
+            for item in items
+            if self._is_geo_changed(item, current_geo_map.get(int(item.node_id)))
+        ]
+
+        # 3. 打印本轮差异检测结果，便于观察优化效果。
+        logger.info(
+            "node_list_snapshot: 地理字段差异检测完成，总节点数=%s，需更新节点数=%s，跳过节点数=%s",
+            len(items),
+            len(changed_items),
+            len(items) - len(changed_items),
+        )
+        return changed_items
+
+    @staticmethod
+    def _is_geo_changed(item: NodeOnlineListItem, current: dict | None) -> bool:
+        """判断在线节点的地理字段是否发生变化。"""
+
+        if current is None:
+            return True
+
+        # 1. 归一化经纬度，避免 None / 数值类型差异导致误判。
+        new_latitude = NodeListSnapshotService._normalize_float(item.latitude)
+        new_longitude = NodeListSnapshotService._normalize_float(item.longitude)
+        current_latitude = NodeListSnapshotService._normalize_float(current.get("latitude"))
+        current_longitude = NodeListSnapshotService._normalize_float(current.get("longitude"))
+
+        # 2. 归一化字符串字段，统一空值比较口径。
+        new_country = NodeListSnapshotService._normalize_text(item.geo_country_code)
+        new_continent = NodeListSnapshotService._normalize_text(item.continent)
+        new_city = NodeListSnapshotService._normalize_text(item.city)
+        current_country = NodeListSnapshotService._normalize_text(current.get("country"))
+        current_continent = NodeListSnapshotService._normalize_text(current.get("continent"))
+        current_city = NodeListSnapshotService._normalize_text(current.get("city"))
+
+        # 3. 只要任一字段变化，就认为本节点需要更新。
+        return any(
+            (
+                new_latitude != current_latitude,
+                new_longitude != current_longitude,
+                new_country != current_country,
+                new_continent != current_continent,
+                new_city != current_city,
+            )
+        )
+
+    @staticmethod
+    def _normalize_float(value: float | int | str | None) -> float | None:
+        """统一经纬度比较口径。"""
+
+        if value in (None, ""):
+            return None
+        return float(value)
+
+    @staticmethod
+    def _normalize_text(value: str | None) -> str:
+        """统一文本字段比较口径。"""
+
+        return str(value or "").strip()
 
     async def close(self) -> None:
         await self.source_components.client.close()

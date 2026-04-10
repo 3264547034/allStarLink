@@ -74,7 +74,7 @@ def build_source_components(source_name: str, settings: Settings) -> SourceCompo
     if normalized_name == "allstarlink":
         parser = AllStarLinkParser()
         return SourceComponents(
-            client=AllStarLinkClient(settings.allstarlink.source, settings.network),
+            client=AllStarLinkClient(settings.allstarlink.source, settings.allstarlink.network),
             parser=parser,
             mapper=AllStarLinkMapper(parser),
         )
