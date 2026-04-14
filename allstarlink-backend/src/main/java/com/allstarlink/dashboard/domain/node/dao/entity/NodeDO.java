@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Data
 public class NodeDO {
 
-    private Long nodeId;
+    private String nodeId;
 
     private String source;
 

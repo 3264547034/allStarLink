@@ -9,5 +9,5 @@ public interface NodeService {
 
     PageResponse<NodeSummaryResponse> pageNodes(NodePageRequest request);
 
-    NodeDetailResponse getNodeDetail(Long nodeId);
+    NodeDetailResponse getNodeDetail(String source, String sourceNodeId);
 }

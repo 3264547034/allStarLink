@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 @Data
 public class MapNodeDO {
 
-    private Long nodeId;
+    private String nodeId;
 
     private String source;
 

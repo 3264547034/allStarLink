@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 @Data
 public class NodeSummaryResponse {
 
-    private Long nodeId;
+    private String nodeId;
 
     private String source;
 

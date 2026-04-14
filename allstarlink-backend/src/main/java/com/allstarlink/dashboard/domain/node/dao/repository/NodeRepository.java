@@ -12,5 +12,5 @@ public interface NodeRepository {
 
     List<NodeDO> pageByRequest(NodePageRequest request);
 
-    Optional<NodeDO> findByNodeId(Long nodeId);
+    Optional<NodeDO> findBySourceAndSourceNodeId(String source, String sourceNodeId);
 }

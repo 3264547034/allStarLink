@@ -27,7 +27,7 @@ public class NodeRepositoryImpl implements NodeRepository {
     }
 
     @Override
-    public Optional<NodeDO> findByNodeId(Long nodeId) {
-        return Optional.ofNullable(mapper.selectByNodeId(nodeId));
+    public Optional<NodeDO> findBySourceAndSourceNodeId(String source, String sourceNodeId) {
+        return Optional.ofNullable(mapper.selectBySourceAndSourceNodeId(source, sourceNodeId));
     }
 }

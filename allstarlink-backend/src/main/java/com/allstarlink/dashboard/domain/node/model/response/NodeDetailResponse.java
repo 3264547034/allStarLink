@@ -9,7 +9,7 @@ import java.util.Map;
 @Data
 public class NodeDetailResponse {
 
-    private Long nodeId;
+    private String nodeId;
 
     private String source;
 

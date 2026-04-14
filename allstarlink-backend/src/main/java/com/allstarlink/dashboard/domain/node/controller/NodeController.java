@@ -10,7 +10,7 @@ import com.allstarlink.dashboard.framework.web.Results;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,8 +29,9 @@ public class NodeController {
         return Results.success(nodeService.pageNodes(request));
     }
 
-    @GetMapping("/{nodeId}")
-    public Result<NodeDetailResponse> detail(@PathVariable Long nodeId) {
-        return Results.success(nodeService.getNodeDetail(nodeId));
+    @GetMapping("/detail")
+    public Result<NodeDetailResponse> detail(@RequestParam String source,
+                                             @RequestParam String sourceNodeId) {
+        return Results.success(nodeService.getNodeDetail(source, sourceNodeId));
     }
 }

@@ -40,9 +40,10 @@ public class NodeServiceImpl implements NodeService {
     }
 
     @Override
-    public NodeDetailResponse getNodeDetail(Long nodeId) {
-        NodeDO dataObject = nodeRepository.findByNodeId(nodeId)
-                .orElseThrow(() -> new BusinessException(BaseErrorCode.NOT_FOUND, "Node not found: " + nodeId));
+    public NodeDetailResponse getNodeDetail(String source, String sourceNodeId) {
+        NodeDO dataObject = nodeRepository.findBySourceAndSourceNodeId(source, sourceNodeId)
+                .orElseThrow(() -> new BusinessException(BaseErrorCode.NOT_FOUND,
+                        "Node not found: source=" + source + ", sourceNodeId=" + sourceNodeId));
         return nodeConverter.toDetailResponse(dataObject);
     }
 }
