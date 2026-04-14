@@ -43,14 +43,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制项目代码
 COPY . .
 
-# 设置默认运行参数（可通过环境变量覆盖）
-ENV LOG_LEVEL=INFO \
-    RATE_LIMIT=60 \
-    DELAY_MAX=1 \
-    DELAY_MIN=0.8 \
-    COOLDOWN=30 \
-    ENABLED_MODULES=allstarlink,aredn
-
 # 暴露端口（如果需要）
 # EXPOSE 8000
 
