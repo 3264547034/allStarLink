@@ -9,5 +9,7 @@ public class StatsOverviewResponse {
 
     private long onlineNodes;
 
-    private String message;
+    private long mappableNodes;
+
+    private long dataSourceCount;
 }

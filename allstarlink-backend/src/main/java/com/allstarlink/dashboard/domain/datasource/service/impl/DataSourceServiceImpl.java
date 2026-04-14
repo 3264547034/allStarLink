@@ -1,29 +1,29 @@
 package com.allstarlink.dashboard.domain.datasource.service.impl;
 
+import com.allstarlink.dashboard.domain.datasource.converter.DataSourceConverter;
+import com.allstarlink.dashboard.domain.datasource.dao.entity.DataSourceSyncSummaryDO;
+import com.allstarlink.dashboard.domain.datasource.dao.repository.DataSourceSyncSummaryRepository;
 import com.allstarlink.dashboard.domain.datasource.model.response.DataSourceOverviewResponse;
 import com.allstarlink.dashboard.domain.datasource.service.DataSourceService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class DataSourceServiceImpl implements DataSourceService {
+
+    private final DataSourceSyncSummaryRepository repository;
+
+    private final DataSourceConverter converter;
 
     @Override
     public List<DataSourceOverviewResponse> listOverview() {
-        List<DataSourceOverviewResponse> responses = new ArrayList<DataSourceOverviewResponse>();
-        responses.add(build("ALLSTARLINK"));
-        responses.add(build("AREDN"));
-        responses.add(build("BRANDMEISTER"));
-        return responses;
-    }
-
-    private DataSourceOverviewResponse build(String source) {
-        DataSourceOverviewResponse response = new DataSourceOverviewResponse();
-        response.setSource(source);
-        response.setStatus("PLANNED");
-        response.setMessage("Data source integration will be implemented in the next phase.");
-        return response;
+        List<DataSourceSyncSummaryDO> dataObjects = repository.findAll();
+        return dataObjects.stream()
+                .map(converter::toOverviewResponse)
+                .collect(Collectors.toList());
     }
 }

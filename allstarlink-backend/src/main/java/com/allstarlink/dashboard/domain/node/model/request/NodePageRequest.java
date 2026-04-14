@@ -20,4 +20,14 @@ public class NodePageRequest {
     private String keyword;
 
     private String onlineStatus;
+
+    private String country;
+
+    private String city;
+
+    private Boolean hasValidLocation;
+
+    public long getOffset() {
+        return (pageNo - 1) * pageSize;
+    }
 }

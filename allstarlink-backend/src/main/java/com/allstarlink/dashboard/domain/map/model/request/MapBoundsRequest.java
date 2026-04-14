@@ -35,4 +35,8 @@ public class MapBoundsRequest {
     @Min(value = 1, message = "zoom must be greater than or equal to 1")
     @Max(value = 18, message = "zoom must be less than or equal to 18")
     private Integer zoom;
+
+    private String source;
+
+    private String onlineStatus;
 }
