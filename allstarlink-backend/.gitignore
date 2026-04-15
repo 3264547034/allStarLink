@@ -1,0 +1,16 @@
+/target/
+/.idea/
+/*.iml
+
+/logs/
+/*.log
+
+/.mvn/
+/mvnw
+/mvnw.cmd
+
+/out/
+/build/
+
+.DS_Store
+Thumbs.db
