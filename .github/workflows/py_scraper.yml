@@ -130,9 +130,17 @@ jobs:
           envs: IMAGE,IMAGE_TAG,ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,CONTAINER_NAME,DEPLOY_ENV_FILE,DEPLOY_NETWORK
           script: |
             set -e
+            set -u
+
+            if [ -z "${IMAGE}" ] || [ -z "${IMAGE_TAG}" ]; then
+              echo "IMAGE or IMAGE_TAG is empty"
+              exit 1
+            fi
+
+            echo "Deploy image: ${IMAGE}:${IMAGE_TAG}"
 
             mkdir -p /opt/py_scraper
-            docker login "${ACR_REGISTRY}" -u "${ACR_USERNAME}" -p "${ACR_PASSWORD}"
+            printf '%s' "${ACR_PASSWORD}" | docker login "${ACR_REGISTRY}" -u "${ACR_USERNAME}" --password-stdin
             docker pull "${IMAGE}:${IMAGE_TAG}"
             docker tag "${IMAGE}:${IMAGE_TAG}" "${IMAGE}:current"
 
