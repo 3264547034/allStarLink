@@ -51,9 +51,6 @@ jobs:
     name: Build and push image
     runs-on: ubuntu-latest
     needs: test
-    outputs:
-      image: ${{ steps.meta.outputs.image }}
-      image_tag: ${{ steps.meta.outputs.image_tag }}
 
     steps:
       - name: Checkout repository
@@ -114,8 +111,8 @@ jobs:
       - name: Deploy with SSH
         uses: appleboy/ssh-action@v1.0.3
         env:
-          IMAGE: ${{ needs.build_and_push.outputs.image }}
-          IMAGE_TAG: ${{ needs.build_and_push.outputs.image_tag }}
+          IMAGE: ${{ secrets.ALIYUN_ACR_REGISTRY }}/${{ secrets.PY_SCRAPER_IMAGE_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
           ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
           ACR_USERNAME: ${{ secrets.ALIYUN_ACR_USERNAME }}
           ACR_PASSWORD: ${{ secrets.ALIYUN_ACR_PASSWORD }}
