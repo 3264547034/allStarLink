@@ -40,21 +40,23 @@ def configure_logging() -> None:
 def load_modules(settings: Settings) -> List[SourceModule]:
     """按配置加载启用的 source module。"""
     modules: list[SourceModule] = []
+    enabled_module_factories = {
+        "allstarlink": lambda: AllStarLinkModule() if settings.allstarlink.enabled else None,
+        "aredn": lambda: ArednModule() if settings.aredn.enabled else None,
+        "brandmeister": lambda: BrandMeisterModule() if settings.brandmeister.enabled else None,
+    }
 
     for module_name in settings.enabled_modules:
-        if module_name == "allstarlink" and settings.allstarlink.enabled:
-            modules.append(AllStarLinkModule())
+        module_factory = enabled_module_factories.get(module_name)
+        if module_factory is None:
+            raise ValueError(f"Unsupported source module: {module_name}")
+
+        module = module_factory()
+        if module is None:
+            logger.info("模块 %s 已声明但未启用，跳过注册", module_name)
             continue
 
-        if module_name == "aredn" and settings.aredn.enabled:
-            modules.append(ArednModule())
-            continue
-
-        if module_name == "brandmeister" and settings.brandmeister.enabled:
-            modules.append(BrandMeisterModule())
-            continue
-
-        raise ValueError(f"Unsupported source module: {module_name}")
+        modules.append(module)
 
     if not modules:
         raise ValueError("No source modules enabled")
