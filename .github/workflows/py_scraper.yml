@@ -106,7 +106,7 @@ jobs:
           host: ${{ secrets.ALIYUN_SERVER_HOST }}
           port: ${{ secrets.ALIYUN_SERVER_PORT }}
           username: ${{ secrets.ALIYUN_SERVER_USERNAME }}
-          key: ${{ secrets.ALIYUN_SERVER_SSH_KEY }}
+          password: ${{ secrets.ALIYUN_SERVER_PASSWORD }}
           source: ${{ env.REPO_ENV_FILE }}
           target: /opt/py_scraper
           strip_components: 2
@@ -126,7 +126,7 @@ jobs:
           host: ${{ secrets.ALIYUN_SERVER_HOST }}
           port: ${{ secrets.ALIYUN_SERVER_PORT }}
           username: ${{ secrets.ALIYUN_SERVER_USERNAME }}
-          key: ${{ secrets.ALIYUN_SERVER_SSH_KEY }}
+          password: ${{ secrets.ALIYUN_SERVER_PASSWORD }}
           envs: IMAGE,IMAGE_TAG,ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,CONTAINER_NAME,DEPLOY_ENV_FILE,DEPLOY_NETWORK
           script: |
             set -e
