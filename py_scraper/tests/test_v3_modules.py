@@ -416,6 +416,15 @@ class TestV3Modules(unittest.TestCase):
 
         self.assertEqual([module.name for module in modules], ["allstarlink", "aredn", "brandmeister"])
 
+    def test_bootstrap_skips_disabled_known_module(self) -> None:
+        settings = Settings.load()
+        settings.enabled_modules = ("allstarlink", "aredn", "brandmeister")
+        settings.brandmeister.enabled = False
+
+        modules = load_modules(settings)
+
+        self.assertEqual([module.name for module in modules], ["allstarlink", "aredn"])
+
     def test_brandmeister_module_builds_jobs(self) -> None:
         module = BrandMeisterModule()
 
