@@ -1,0 +1,53 @@
+server:
+  port: 8082
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: allstarlink-backend
+  datasource:
+    url: jdbc:mysql://47.99.202.22:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: root
+    password: 0595
+  data:
+    redis:
+      host: 47.99.202.22
+      port: 6379
+      password: 0595
+      database: 0
+  redis:
+    host: 47.99.202.22
+    port: 6379
+    password: 0595
+    database: 0
+  neo4j:
+    uri: bolt://47.99.202.22:7687
+    authentication:
+      username: neo4j
+      password: 0595
+  sql:
+    init:
+      mode: never
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+    default-fetch-size: 100
+    default-statement-timeout: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.allstarlink.dashboard: INFO
+
+framework:
+  cache:
+    redis:
+      prefix: "allstarlink:"

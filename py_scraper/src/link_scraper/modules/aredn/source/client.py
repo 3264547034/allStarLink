@@ -1,0 +1,89 @@
+"""AREDN 聚合接口客户端。"""
+
+import asyncio
+import json
+import logging
+from typing import Optional
+
+import aiohttp
+
+from ....config.settings import ArednSourceConfig, NetworkRuntimeConfig
+from ..models.payload import ArednWorldMapPayload
+
+logger = logging.getLogger(__name__)
+
+
+class ArednClient:
+    """负责抓取 AREDN 世界地图聚合快照。"""
+
+    def __init__(self, source_config: ArednSourceConfig, network_config: NetworkRuntimeConfig) -> None:
+        self.source_config = source_config
+        self.network_config = network_config
+        self.session: Optional[aiohttp.ClientSession] = None
+
+    async def fetch_node_list(self) -> Optional[ArednWorldMapPayload]:
+        logger.info("aredn.online_snapshot: 开始抓取 out.json")
+        payload = await self._request_json_with_retries()
+        if not isinstance(payload, dict):
+            return None
+        worldmap_payload = ArednWorldMapPayload.from_dict(payload)
+        logger.info("aredn.online_snapshot: 抓取 out.json 成功，节点数=%s", len(worldmap_payload.nodes))
+        return worldmap_payload
+
+    async def fetch_node_online_map(self):
+        return None
+
+    async def fetch_node_detail(self, node_id: int):
+        return None
+
+    async def close(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    async def _request_json_with_retries(self) -> Optional[dict | list]:
+        session = await self._get_session()
+
+        for attempt in range(self.network_config.max_retries):
+            try:
+                async with session.get(self.source_config.online_json_url) as response:
+                    if response.status == 429:
+                        logger.warning(
+                            "aredn.online_snapshot: 抓取 out.json 触发速率限制，等待 %s 秒后重试",
+                            self.network_config.cooldown_429,
+                        )
+                        await asyncio.sleep(self.network_config.cooldown_429)
+                        continue
+
+                    if response.status != 200:
+                        logger.error("aredn.online_snapshot: 抓取 out.json 失败，状态码=%s", response.status)
+                        return None
+
+                    return await response.json()
+            except (aiohttp.ClientPayloadError, aiohttp.ContentTypeError, json.JSONDecodeError) as exc:
+                logger.warning(
+                    "aredn.online_snapshot: out.json 响应不完整或解析失败（第 %s/%s 次）: %s",
+                    attempt + 1,
+                    self.network_config.max_retries,
+                    exc,
+                )
+            except Exception as exc:
+                logger.error(
+                    "aredn.online_snapshot: 抓取 out.json 异常（第 %s/%s 次）: %s",
+                    attempt + 1,
+                    self.network_config.max_retries,
+                    exc,
+                    exc_info=True,
+                )
+
+            if attempt < self.network_config.max_retries - 1:
+                await asyncio.sleep(self.network_config.retry_backoff ** (attempt + 1))
+
+        logger.error("aredn.online_snapshot: 抓取 out.json 失败，已达到最大重试次数")
+        return None
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        if not self.session:
+            timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
+            self.session = aiohttp.ClientSession(timeout=timeout)
+        return self.session
