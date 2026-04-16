@@ -5,8 +5,11 @@ import lombok.Data;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 
+/**
+ * 节点分页查询基础请求。
+ */
 @Data
-public class NodePageRequest {
+public class BaseNodePageRequest {
 
     @Min(value = 1, message = "pageNo must be greater than or equal to 1")
     private long pageNo = 1L;
@@ -15,11 +18,7 @@ public class NodePageRequest {
     @Max(value = 100, message = "pageSize must be less than or equal to 100")
     private long pageSize = 20L;
 
-    private String source;
-
     private String keyword;
-
-    private String onlineStatus;
 
     private String country;
 
@@ -27,7 +26,12 @@ public class NodePageRequest {
 
     private Boolean hasValidLocation;
 
+    /**
+     * 计算分页偏移量。
+     *
+     * @return 偏移量
+     */
     public long getOffset() {
-        return (pageNo - 1) * pageSize;
+        return (pageNo - 1L) * pageSize;
     }
 }

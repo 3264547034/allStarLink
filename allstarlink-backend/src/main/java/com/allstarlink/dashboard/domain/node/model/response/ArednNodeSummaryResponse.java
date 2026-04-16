@@ -4,36 +4,26 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Map;
 
+/**
+ * AREDN 节点列表返回对象。
+ *
+ * @author Codex
+ */
 @Data
-public class NodeDetailResponse {
-
-    private String nodeId;
-
-    private String source;
-
-    private String sourceNodeId;
+public class ArednNodeSummaryResponse {
 
     private String name;
-
     private String callsign;
-
+    private Boolean online;
     private String country;
-
     private String city;
-
     private BigDecimal latitude;
-
     private BigDecimal longitude;
-
-    private Boolean hasValidLocation;
-
-    private String onlineStatus;
-
     private LocalDateTime lastSeen;
-
+    private String deviceModel;
+    private String firmwareVersion;
+    private String rfStatus;
+    private Integer activeTunnelCount;
     private LocalDateTime updateTime;
-
-    private Map<String, Object> sourceAttributes;
 }
