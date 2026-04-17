@@ -222,22 +222,10 @@ class Settings:
                 enabled=_read_bool_env("ALLSTARLINK_ENABLED", True),
                 max_parallel_jobs=int(os.getenv("ALLSTARLINK_MAX_PARALLEL_JOBS", "2")),
                 source=AllStarLinkSourceConfig(
-                    node_details_url=os.getenv(
-                        "ALLSTARLINK_NODE_DETAILS_URL",
-                        "https://stats.allstarlink.org/api/stats",
-                    ),
-                    node_online_list_url=os.getenv(
-                        "ALLSTARLINK_NODE_ONLINE_LIST_URL",
-                        "http://stats.allstarlink.org/api/stats/nodeList",
-                    ),
-                    asl_node_online_map_url=os.getenv(
-                        "ALLSTARLINK_NODE_ONLINE_MAP_URL",
-                        "https://stats.allstarlink.org/api/stats/mapData",
-                    ),
-                    asl_online_count_url=os.getenv(
-                        "ALLSTARLINK_ONLINE_COUNT_URL",
-                        "https://www.allstarlink.org/starwars.php?total=1&1773825672828",
-                    ),
+                    node_details_url="https://stats.allstarlink.org/api/stats",
+                    node_online_list_url="http://stats.allstarlink.org/api/stats/nodeList",
+                    asl_node_online_map_url="https://stats.allstarlink.org/api/stats/mapData",
+                    asl_online_count_url="https://www.allstarlink.org/starwars.php?total=1&1773825672828",
                 ),
                 network=NetworkRuntimeConfig(
                     rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "40")),
@@ -313,10 +301,7 @@ class Settings:
                 enabled=_read_bool_env("AREDN_ENABLED", True),
                 max_parallel_jobs=int(os.getenv("AREDN_MAX_PARALLEL_JOBS", "1")),
                 source=ArednSourceConfig(
-                    online_json_url=os.getenv(
-                        "AREDN_ONLINE_JSON_URL",
-                        "https://worldmap.arednmesh.org/data/out.json",
-                    ),
+                    online_json_url="https://worldmap.arednmesh.org/data/out.json",
                     request_timeout_seconds=float(
                         os.getenv("AREDN_REQUEST_TIMEOUT_SECONDS", "600")
                     ),
@@ -346,14 +331,8 @@ class Settings:
                 enabled=_read_bool_env("BRANDMEISTER_ENABLED", True),
                 max_parallel_jobs=int(os.getenv("BRANDMEISTER_MAX_PARALLEL_JOBS", "3")),
                 source=BrandmeisterSourceConfig(
-                    realtime_url=os.getenv(
-                        "BRANDMEISTER_REALTIME_URL",
-                        "https://api.brandmeister.network/infoService/",
-                    ),
-                    api_base_url=os.getenv(
-                        "BRANDMEISTER_API_BASE_URL",
-                        "https://api.brandmeister.network/v2/",
-                    ),
+                    realtime_url="https://api.brandmeister.network/infoService/",
+                    api_base_url="https://api.brandmeister.network/v2/",
                     request_timeout_seconds=float(
                         os.getenv("BRANDMEISTER_REQUEST_TIMEOUT_SECONDS", "300")
                     ),
