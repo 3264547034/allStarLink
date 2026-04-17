@@ -51,3 +51,11 @@ framework:
   cache:
     redis:
       prefix: "allstarlink:"
+
+map-tile:
+  base-dir: /opt/allstarlink/tiles/allstarlink
+  tile-builder-executable: tile-builder
+  layer-name: allstarlink_points
+  min-zoom: 0
+  max-zoom: 14
+  timeout-seconds: 120
