@@ -25,4 +25,10 @@ public class HistoryMapEdgeResponse {
     private String direction;
 
     private Boolean active;
+
+    private Integer sourceDegree;
+
+    private Integer targetDegree;
+
+    private Integer edgeWeight;
 }

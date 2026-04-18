@@ -12,28 +12,52 @@
 
     <div class="toolbar">
       <div class="toolbar-main">
-        <div class="toolbar-item slider-item">
+        <div class="toolbar-item batch-select-item">
           <span class="label">时间批次</span>
-          <el-slider
-            v-model="batchIndex"
-            :min="0"
-            :max="sliderMax"
-            :step="1"
-            :show-tooltip="false"
-            :disabled="!availableBatches.length || loadingBatch"
-            @change="handleBatchChange"
-          />
-          <span class="batch-label">{{ currentBatchLabel }}</span>
+          <el-select
+            v-model="selectedBatchNo"
+            class="batch-select"
+            placeholder="选择小时批次"
+            filterable
+            :disabled="loadingBatch"
+            @change="handleBatchSelect"
+          >
+            <el-option
+              v-for="item in batchOptions"
+              :key="item.batchNo"
+              :label="item.label"
+              :value="item.batchNo"
+              :disabled="!item.selectable"
+            >
+              <div class="batch-option">
+                <span>{{ item.label }}</span>
+                <el-tag size="small" :type="item.statusType">
+                  {{ item.statusText }}
+                </el-tag>
+              </div>
+            </el-option>
+          </el-select>
         </div>
 
         <div class="toolbar-item switch-item">
           <span class="label">视口关系</span>
           <el-switch v-model="viewportEdgeEnabled" @change="handleViewportToggle" />
         </div>
+
+        <div class="toolbar-item search-item">
+          <span class="label">节点查找</span>
+          <el-input
+            v-model="searchNodeId"
+            class="node-search-input"
+            placeholder="输入 nodeId"
+            clearable
+            @keyup.enter="handleNodeSearch"
+          />
+          <el-button :disabled="loadingBatch" @click="handleNodeSearch">查询拓扑</el-button>
+        </div>
       </div>
 
       <div class="toolbar-side">
-        <el-button @click="renderDefaultBatch">默认渲染</el-button>
         <el-button :loading="loadingBatch" @click="reloadCurrentBatch">刷新地图</el-button>
       </div>
     </div>
@@ -41,7 +65,7 @@
     <div class="map-layout">
       <div class="map-shell">
         <div ref="mapRef" class="map-canvas"></div>
-        <div v-if="loadingBatch" class="map-mask">正在加载历史地图...</div>
+        <div v-if="loadingBatch" class="map-mask">正在准备当前批次地图数据...</div>
         <div v-else-if="emptyMessage" class="map-mask is-empty">{{ emptyMessage }}</div>
       </div>
 
@@ -49,7 +73,9 @@
         <div class="panel-block">
           <h3>当前批次</h3>
           <p>{{ currentBatchLabel }}</p>
-          <p class="muted">缩放到城市级后可查看更多细节，点击节点会加载一跳连接。</p>
+          <p class="muted">
+            缩放级别小于 5 时仅显示节点；5 到 7 显示视口骨架边；8 级及以上显示视口详细边。
+          </p>
         </div>
 
         <div class="panel-block">
@@ -76,7 +102,7 @@
               <strong>{{ nodeEdgeCount }}</strong>
             </div>
           </template>
-          <p v-else class="muted">点击地图上的节点后，这里会显示该节点和一跳关系摘要。</p>
+          <p v-else class="muted">点击地图节点或下方列表中的“定位”后，这里会显示该节点的一跳拓扑信息。</p>
         </div>
 
         <div class="panel-block">
@@ -85,32 +111,66 @@
         </div>
       </div>
     </div>
+
+    <div class="topology-table-block">
+      <div class="table-header">
+        <div>
+          <h3>当前批次高连接节点</h3>
+          <p>展示当前批次连接数最高的前 20 个节点，可直接定位并查看其拓扑关系。</p>
+        </div>
+      </div>
+
+      <el-table
+        :data="topConnectedNodes"
+        v-loading="topNodesLoading"
+        class="topology-table"
+        empty-text="当前批次暂无高连接节点数据"
+      >
+        <el-table-column prop="nodeId" label="节点 ID" min-width="120" />
+        <el-table-column prop="callsign" label="呼号" min-width="140" />
+        <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="country" label="国家" min-width="100" />
+        <el-table-column prop="connections" label="连接数" min-width="100" />
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="handleLocateTopNode(row)">定位</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
   </el-card>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import maplibregl from 'maplibre-gl'
-import { ScatterplotLayer, LineLayer } from '@deck.gl/layers'
+import { LineLayer, ScatterplotLayer } from '@deck.gl/layers'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   getAllStarLinkEdgesByBbox,
   getAllStarLinkEdgesByNode,
   getAllStarLinkHistoryBatches,
-  getAllStarLinkTileMeta
+  getAllStarLinkTileMeta,
+  getAllStarLinkTopConnectedNodes,
+  triggerAllStarLinkBuildBatch
 } from '@/api/nodeApi'
 
 const DEFAULT_CENTER = [-118.114014, 33.733476]
 const DEFAULT_ZOOM = 5
-const DEFAULT_RENDER_BATCH_NO = '2026041723'
 const TILE_SOURCE_ID = 'allstarlink-history-source'
 const TILE_LAYER_ID = 'allstarlink-history-points'
-const VIEWPORT_EDGE_LIMIT = 300
+const VIEWPORT_SUMMARY_ZOOM = 5
+const VIEWPORT_DETAIL_ZOOM = 8
+const VIEWPORT_SUMMARY_LIMIT = 200
+const VIEWPORT_DETAIL_LIMIT = 800
+const TOP_NODE_LIMIT = 20
+const BATCH_PAST_HOURS = 48
+const BATCH_FUTURE_HOURS = 6
 
 const mapRef = ref(null)
-const availableBatches = ref([])
-const batchIndex = ref(0)
+const availableBatchSet = ref(new Set())
+const selectedBatchNo = ref('')
 const currentTileMeta = ref(null)
 const loadingBatch = ref(false)
 const emptyMessage = ref('')
@@ -118,28 +178,100 @@ const statusMessage = ref('正在准备历史地图。')
 const viewportEdgeEnabled = ref(false)
 const selectedNode = ref(null)
 const selectedEdges = ref([])
+const selectedRelatedNodes = ref([])
 const viewportEdges = ref([])
+const topConnectedNodes = ref([])
+const topNodesLoading = ref(false)
+const searchNodeId = ref('')
 
 let mapInstance = null
 let deckOverlay = null
+let viewportRequestToken = 0
 
-const sliderMax = computed(() => Math.max(availableBatches.value.length - 1, 0))
+const batchOptions = computed(() => {
+  const options = []
+  const now = new Date()
+  now.setMinutes(0, 0, 0)
 
-const currentBatch = computed(() => {
-  return availableBatches.value[batchIndex.value] || null
+  for (let offset = BATCH_FUTURE_HOURS; offset >= -BATCH_PAST_HOURS; offset -= 1) {
+    const itemDate = new Date(now.getTime() + offset * 60 * 60 * 1000)
+    const batchNo = formatBatchNo(itemDate)
+    const generated = availableBatchSet.value.has(batchNo)
+    const selectable = itemDate.getTime() <= now.getTime()
+    options.push({
+      batchNo,
+      label: formatBatchLabel(itemDate),
+      generated,
+      selectable,
+      statusText: generated ? '已生成' : '不可生成',
+      statusType: generated ? 'success' : 'info'
+    })
+  }
+
+  return options
 })
 
 const currentBatchLabel = computed(() => {
-  if (!currentBatch.value) {
+  if (!selectedBatchNo.value) {
     return '暂无批次'
   }
 
-  return currentBatch.value.label || currentBatch.value.batchNo || '未知批次'
+  const matched = batchOptions.value.find((item) => item.batchNo === selectedBatchNo.value)
+  return matched?.label || selectedBatchNo.value
+})
+
+const latestSelectableBatchNo = computed(() => {
+  const item = batchOptions.value.find((option) => option.selectable)
+  return item?.batchNo || ''
+})
+
+const latestGeneratedBatchNo = computed(() => {
+  const item = batchOptions.value.find((option) => option.generated)
+  return item?.batchNo || ''
+})
+
+const latestPreferredBatchNo = computed(() => {
+  return latestGeneratedBatchNo.value || latestSelectableBatchNo.value
 })
 
 const nodeEdgeCount = computed(() => selectedEdges.value.length)
 
-const buildBaseStyle = () => {
+const isFocusMode = computed(() => Boolean(selectedNode.value?.nodeId))
+
+const focusNodeIds = computed(() => {
+  const nodeIds = []
+
+  if (selectedNode.value?.nodeId) {
+    nodeIds.push(String(selectedNode.value.nodeId))
+  }
+
+  selectedRelatedNodes.value.forEach((item) => {
+    if (item?.nodeId == null) {
+      return
+    }
+    nodeIds.push(String(item.nodeId))
+  })
+
+  return nodeIds
+})
+
+function formatBatchNo(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  const hour = String(date.getHours()).padStart(2, '0')
+  return `${year}${month}${day}${hour}`
+}
+
+function formatBatchLabel(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  const hour = String(date.getHours()).padStart(2, '0')
+  return `${year}-${month}-${day} ${hour}:00`
+}
+
+function buildBaseStyle() {
   return {
     version: 8,
     sources: {
@@ -160,7 +292,31 @@ const buildBaseStyle = () => {
   }
 }
 
-const buildHighlightLayer = () => {
+function buildDefaultPointColor() {
+  return [
+    'match',
+    ['get', 'connectionLevel'],
+    3, '#ff6b35',
+    2, '#ffb703',
+    1, '#3a86ff',
+    '#2ec4b6'
+  ]
+}
+
+function buildDefaultPointRadius() {
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    2, 5,
+    4, 7,
+    6, 9,
+    10, 11,
+    14, 14
+  ]
+}
+
+function buildFocusNodeLayer() {
   const nodes = []
 
   if (selectedNode.value?.longitude != null && selectedNode.value?.latitude != null) {
@@ -171,66 +327,70 @@ const buildHighlightLayer = () => {
     })
   }
 
-  selectedEdges.value.forEach((item) => {
-    if (item.sourceNodeId === selectedNode.value?.nodeId) {
-      nodes.push({
-        longitude: item.targetLng,
-        latitude: item.targetLat,
-        isPrimary: false
-      })
+  selectedRelatedNodes.value.forEach((item) => {
+    if (item?.longitude == null || item?.latitude == null) {
       return
     }
-
-    if (item.targetNodeId === selectedNode.value?.nodeId) {
-      nodes.push({
-        longitude: item.sourceLng,
-        latitude: item.sourceLat,
-        isPrimary: false
-      })
-    }
+    nodes.push({
+      longitude: item.longitude,
+      latitude: item.latitude,
+      isPrimary: false
+    })
   })
 
   return new ScatterplotLayer({
-    id: 'selected-node-layer',
+    id: 'focus-node-layer',
     data: nodes,
     pickable: false,
     stroked: true,
     filled: true,
     radiusUnits: 'pixels',
-    getRadius: (item) => (item.isPrimary ? 12 : 8),
-    getFillColor: (item) => (item.isPrimary ? [255, 107, 53, 220] : [255, 214, 10, 180]),
+    getRadius: (item) => (item.isPrimary ? 14 : 10),
+    getFillColor: (item) => (item.isPrimary ? [255, 107, 53, 235] : [0, 191, 255, 210]),
     getLineColor: () => [255, 255, 255, 240],
-    getLineWidth: 1
+    getLineWidth: 1.5
   })
 }
 
-const buildNodeEdgeLayer = () => {
+function buildViewportEdgeLayer() {
   return new LineLayer({
-    id: 'selected-edge-layer',
+    id: 'viewport-edge-layer',
+    data: isFocusMode.value ? [] : viewportEdges.value,
+    pickable: false,
+    getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
+    getTargetPosition: (item) => [item.targetLng, item.targetLat],
+    getColor: () => [58, 134, 255, 110],
+    getWidth: (item) => {
+      const weight = item.edgeWeight || 0
+      if (weight >= 40) {
+        return 4
+      }
+      if (weight >= 20) {
+        return 3
+      }
+      if (weight >= 10) {
+        return 2
+      }
+      return 1
+    },
+    widthUnits: 'pixels'
+  })
+}
+
+function buildFocusEdgeLayer() {
+  return new LineLayer({
+    id: 'focus-edge-layer',
     data: selectedEdges.value,
     pickable: false,
     getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
     getTargetPosition: (item) => [item.targetLng, item.targetLat],
-    getColor: () => [255, 159, 28, 220],
-    getWidth: 2,
+    getColor: () => [255, 107, 53, 220],
+    getWidth: (item) => ((item.edgeWeight || 0) >= 8 ? 4 : 3),
     widthUnits: 'pixels'
   })
 }
 
-const buildViewportEdgeLayer = () => {
-  return new LineLayer({
-    id: 'viewport-edge-layer',
-    data: viewportEdges.value,
-    pickable: false,
-    getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
-    getTargetPosition: (item) => [item.targetLng, item.targetLat],
-    getColor: () => [0, 191, 255, 120],
-    getWidth: 1,
-    widthUnits: 'pixels'
-  })
-}
-
-const updateDeckLayers = () => {
+function updateDeckLayers() {
   if (!deckOverlay) {
     return
   }
@@ -238,44 +398,77 @@ const updateDeckLayers = () => {
   deckOverlay.setProps({
     layers: [
       buildViewportEdgeLayer(),
-      buildNodeEdgeLayer(),
-      buildHighlightLayer()
+      buildFocusEdgeLayer(),
+      buildFocusNodeLayer()
     ]
   })
 }
 
-const clearRelationLayers = () => {
+function updatePointLayerAppearance() {
+  if (!mapInstance || !mapInstance.getLayer(TILE_LAYER_ID)) {
+    return
+  }
+
+  // 1. 普通态时恢复原始彩色点图层，突出当前批次的节点分布。
+  // 2. 聚焦态时只保留主节点和关联节点高亮，其余节点统一灰化弱化。
+  // 3. 配合 deck 高亮图层，让地图上的拓扑焦点更清晰。
+  if (isFocusMode.value) {
+    const highlightedNodeIds = focusNodeIds.value
+    const isFocusNodeExpression = ['in', ['to-string', ['get', 'nodeId']], ['literal', highlightedNodeIds]]
+
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-color', [
+      'case',
+      isFocusNodeExpression,
+      buildDefaultPointColor(),
+      '#94a3b8'
+    ])
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-opacity', [
+      'case',
+      isFocusNodeExpression,
+      0.95,
+      0.18
+    ])
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-width', [
+      'case',
+      isFocusNodeExpression,
+      1.5,
+      0
+    ])
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-color', [
+      'case',
+      isFocusNodeExpression,
+      '#ffffff',
+      '#94a3b8'
+    ])
+  } else {
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-color', buildDefaultPointColor())
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-opacity', 0.95)
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-width', 1.5)
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-color', '#ffffff')
+  }
+}
+
+function clearFocusLayers() {
   selectedNode.value = null
   selectedEdges.value = []
-  viewportEdges.value = []
+  selectedRelatedNodes.value = []
+  updatePointLayerAppearance()
   updateDeckLayers()
 }
 
-const normalizeNodePayload = (payload) => {
+function normalizeNodePayload(payload) {
   if (!payload) {
-    return null
+    return { primaryNode: null, relatedNodes: [] }
   }
 
-  const primaryNode = Array.isArray(payload.nodes)
-    ? payload.nodes.find((item) => item.isPrimary) || payload.nodes[0]
-    : null
-
-  if (!primaryNode) {
-    return null
-  }
-
+  const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
   return {
-    nodeId: primaryNode.nodeId,
-    callsign: primaryNode.callsign,
-    location: primaryNode.location,
-    country: primaryNode.country,
-    connections: primaryNode.connections,
-    longitude: primaryNode.longitude,
-    latitude: primaryNode.latitude
+    primaryNode: nodes.find((item) => item.isPrimary) || nodes[0] || null,
+    relatedNodes: nodes.filter((item) => !item.isPrimary)
   }
 }
 
-const normalizeEdges = (edges) => {
+function normalizeEdges(edges) {
   if (!Array.isArray(edges)) {
     return []
   }
@@ -285,7 +478,7 @@ const normalizeEdges = (edges) => {
   })
 }
 
-const ensureTileSource = (tileMeta) => {
+function ensureTileSource(tileMeta) {
   if (!mapInstance || !tileMeta?.tileUrl) {
     return
   }
@@ -311,38 +504,25 @@ const ensureTileSource = (tileMeta) => {
     source: TILE_SOURCE_ID,
     'source-layer': tileMeta.layerName || 'allstarlink_points',
     paint: {
-      'circle-radius': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        2, 5,
-        4, 7,
-        6, 9,
-        10, 11,
-        14, 14
-      ],
-      'circle-color': [
-        'match',
-        ['get', 'connectionLevel'],
-        3, '#ff6b35',
-        2, '#ffb703',
-        1, '#3a86ff',
-        '#2ec4b6'
-      ],
+      'circle-radius': buildDefaultPointRadius(),
+      'circle-color': buildDefaultPointColor(),
       'circle-opacity': 0.95,
       'circle-stroke-width': 1.5,
       'circle-stroke-color': '#ffffff'
     }
   })
+
+  updatePointLayerAppearance()
 }
 
-const moveToDefaultView = (tileMeta) => {
+function moveToDefaultView(tileMeta) {
   if (!mapInstance) {
     return
   }
 
   const center = Array.isArray(tileMeta?.defaultCenter) ? tileMeta.defaultCenter : DEFAULT_CENTER
   const zoom = tileMeta?.defaultZoom ?? DEFAULT_ZOOM
+
   mapInstance.easeTo({
     center,
     zoom,
@@ -350,8 +530,40 @@ const moveToDefaultView = (tileMeta) => {
   })
 }
 
-const fetchViewportEdges = async () => {
-  if (!mapInstance || !viewportEdgeEnabled.value || !currentBatch.value) {
+function resolveViewportLimit(zoom) {
+  if (zoom < VIEWPORT_SUMMARY_ZOOM) {
+    return 0
+  }
+  if (zoom < VIEWPORT_DETAIL_ZOOM) {
+    return VIEWPORT_SUMMARY_LIMIT
+  }
+  return VIEWPORT_DETAIL_LIMIT
+}
+
+async function loadTopConnectedNodes(batchNo) {
+  if (!batchNo) {
+    topConnectedNodes.value = []
+    return
+  }
+
+  topNodesLoading.value = true
+
+  try {
+    // 1. 按当前批次读取后端已排序好的高连接节点列表。
+    // 2. 表格始终跟随当前批次切换，确保展示口径与地图一致。
+    // 3. 如果接口失败，只清空表格，不影响地图主链路。
+    const payload = await getAllStarLinkTopConnectedNodes(batchNo, TOP_NODE_LIMIT)
+    topConnectedNodes.value = Array.isArray(payload?.nodes) ? payload.nodes : []
+  } catch (error) {
+    topConnectedNodes.value = []
+    throw error
+  } finally {
+    topNodesLoading.value = false
+  }
+}
+
+async function fetchViewportEdges() {
+  if (!mapInstance || !viewportEdgeEnabled.value || !selectedBatchNo.value || isFocusMode.value) {
     viewportEdges.value = []
     updateDeckLayers()
     return
@@ -359,68 +571,120 @@ const fetchViewportEdges = async () => {
 
   const bounds = mapInstance.getBounds()
   const zoom = Math.floor(mapInstance.getZoom())
+  const resolvedLimit = resolveViewportLimit(zoom)
 
-  if (!bounds || zoom < 4) {
+  if (!bounds || resolvedLimit <= 0) {
     viewportEdges.value = []
     updateDeckLayers()
-    statusMessage.value = '当前缩放级别较低，已暂停视口关系线渲染。'
+    statusMessage.value = '当前缩放级别较低，仅显示节点分布。'
     return
   }
 
+  const requestToken = ++viewportRequestToken
+
   try {
     const payload = await getAllStarLinkEdgesByBbox({
-      batchNo: currentBatch.value.batchNo,
+      batchNo: selectedBatchNo.value,
       west: bounds.getWest(),
       south: bounds.getSouth(),
       east: bounds.getEast(),
       north: bounds.getNorth(),
       zoom,
-      limit: VIEWPORT_EDGE_LIMIT
+      limit: resolvedLimit
     })
+
+    if (requestToken !== viewportRequestToken || isFocusMode.value) {
+      return
+    }
 
     viewportEdges.value = normalizeEdges(payload?.edges)
     updateDeckLayers()
-    statusMessage.value = `当前视口已加载 ${viewportEdges.value.length} 条关系线。`
+
+    if (zoom < VIEWPORT_DETAIL_ZOOM) {
+      statusMessage.value = `当前缩放级别为 ${zoom}，已加载 ${viewportEdges.value.length} 条视口骨架边。`
+    } else {
+      statusMessage.value = `当前缩放级别为 ${zoom}，已加载 ${viewportEdges.value.length} 条视口详细边。`
+    }
   } catch (error) {
+    if (requestToken !== viewportRequestToken) {
+      return
+    }
     viewportEdges.value = []
     updateDeckLayers()
-    statusMessage.value = error?.message || '视口关系接口暂不可用，已跳过本次加载。'
+    statusMessage.value = error?.message || '视口关系接口暂不可用，本次已跳过边图层渲染。'
   }
 }
 
-const loadNodeEdges = async (nodeId) => {
-  if (!currentBatch.value?.batchNo || !nodeId) {
+async function loadNodeEdges(nodeId) {
+  if (!selectedBatchNo.value || !nodeId) {
     return
   }
 
   try {
     statusMessage.value = `正在加载节点 ${nodeId} 的一跳关系。`
-    const payload = await getAllStarLinkEdgesByNode(currentBatch.value.batchNo, nodeId, 100)
-    selectedNode.value = normalizeNodePayload(payload)
+    const payload = await getAllStarLinkEdgesByNode(selectedBatchNo.value, nodeId, 200)
+    const normalizedNodes = normalizeNodePayload(payload)
+
+    // 1. 查询节点拓扑后，切换到聚焦态，只显示该节点及其一跳关系。
+    // 2. 同时清空普通视口边，避免普通浏览态和聚焦态的边叠加。
+    // 3. 如果主节点有坐标，再把地图移动到该节点附近，便于观察局部拓扑。
+    selectedNode.value = normalizedNodes.primaryNode
+    selectedRelatedNodes.value = normalizedNodes.relatedNodes
     selectedEdges.value = normalizeEdges(payload?.edges)
+    viewportEdges.value = []
+    updatePointLayerAppearance()
     updateDeckLayers()
-    statusMessage.value = `节点 ${nodeId} 已加载 ${selectedEdges.value.length} 条一跳关系。`
+
+    if (selectedNode.value?.longitude != null && selectedNode.value?.latitude != null && mapInstance) {
+      mapInstance.easeTo({
+        center: [selectedNode.value.longitude, selectedNode.value.latitude],
+        zoom: Math.max(Math.floor(mapInstance.getZoom()), 8),
+        duration: 800
+      })
+    }
+
+    statusMessage.value = `节点 ${nodeId} 已高亮，共加载 ${selectedEdges.value.length} 条一跳关系。`
   } catch (error) {
     selectedNode.value = null
+    selectedRelatedNodes.value = []
     selectedEdges.value = []
+    updatePointLayerAppearance()
     updateDeckLayers()
     statusMessage.value = error?.message || '节点关系接口暂不可用。'
   }
 }
 
-const resolveClickedNodeId = (event) => {
-  if (!mapInstance || !event?.point) {
-    return null
+async function handleNodeSearch() {
+  if (!searchNodeId.value || !searchNodeId.value.trim()) {
+    statusMessage.value = '请输入要查询的 nodeId。'
+    return
   }
 
-  if (!mapInstance.getLayer(TILE_LAYER_ID)) {
+  if (!selectedBatchNo.value) {
+    statusMessage.value = '当前没有可查询的历史批次。'
+    return
+  }
+
+  await loadNodeEdges(searchNodeId.value.trim())
+}
+
+async function handleLocateTopNode(row) {
+  if (!row?.nodeId) {
+    return
+  }
+
+  searchNodeId.value = String(row.nodeId)
+  await loadNodeEdges(String(row.nodeId))
+}
+
+function resolveClickedNodeId(event) {
+  if (!mapInstance || !event?.point || !mapInstance.getLayer(TILE_LAYER_ID)) {
     return null
   }
 
   const features = mapInstance.queryRenderedFeatures(event.point, {
     layers: [TILE_LAYER_ID]
   })
-
   if (!features.length) {
     return null
   }
@@ -429,7 +693,7 @@ const resolveClickedNodeId = (event) => {
   return properties.nodeId || properties.nodeid || null
 }
 
-const bindMapEvents = () => {
+function bindMapEvents() {
   if (!mapInstance) {
     return
   }
@@ -437,6 +701,11 @@ const bindMapEvents = () => {
   mapInstance.on('click', async (event) => {
     const nodeId = resolveClickedNodeId(event)
     if (!nodeId) {
+      clearFocusLayers()
+      if (viewportEdgeEnabled.value) {
+        await fetchViewportEdges()
+      }
+      statusMessage.value = '已退出节点聚焦，恢复普通地图浏览。'
       return
     }
 
@@ -448,20 +717,20 @@ const bindMapEvents = () => {
     mapInstance.getCanvas().style.cursor = nodeId ? 'pointer' : ''
   })
 
-  mapInstance.on('moveend', () => {
-    if (viewportEdgeEnabled.value) {
-      fetchViewportEdges()
+  mapInstance.on('moveend', async () => {
+    if (viewportEdgeEnabled.value && !isFocusMode.value) {
+      await fetchViewportEdges()
     }
   })
 
-  mapInstance.on('zoomend', () => {
-    if (viewportEdgeEnabled.value) {
-      fetchViewportEdges()
+  mapInstance.on('zoomend', async () => {
+    if (viewportEdgeEnabled.value && !isFocusMode.value) {
+      await fetchViewportEdges()
     }
   })
 }
 
-const initMap = async () => {
+async function initMap() {
   if (mapInstance || !mapRef.value) {
     return
   }
@@ -490,28 +759,52 @@ const initMap = async () => {
   })
 }
 
-const loadTileMeta = async (batchNo) => {
-  const payload = await getAllStarLinkTileMeta(batchNo)
-  currentTileMeta.value = payload || null
+async function loadAvailableBatchSet() {
+  const today = new Date()
+  const dates = []
+
+  for (let index = 0; index < 3; index += 1) {
+    const currentDate = new Date(today.getTime() - index * 24 * 60 * 60 * 1000)
+    const year = currentDate.getFullYear()
+    const month = String(currentDate.getMonth() + 1).padStart(2, '0')
+    const day = String(currentDate.getDate()).padStart(2, '0')
+    dates.push(`${year}-${month}-${day}`)
+  }
+
+  const nextSet = new Set()
+
+  for (const date of dates) {
+    try {
+      const payload = await getAllStarLinkHistoryBatches(date)
+      const batches = Array.isArray(payload?.batches) ? payload.batches : []
+      batches.forEach((item) => {
+        if (item?.batchNo) {
+          nextSet.add(item.batchNo)
+        }
+      })
+    } catch (error) {
+      // 批次探测失败时直接跳过该日期，避免影响下拉框的主体功能。
+    }
+  }
+
+  availableBatchSet.value = nextSet
+}
+
+async function loadTileMeta(batchNo) {
+  currentTileMeta.value = await getAllStarLinkTileMeta(batchNo)
   return currentTileMeta.value
 }
 
-const loadBatchList = async () => {
-  try {
-    const currentDate = new Date().toISOString().slice(0, 10)
-    const payload = await getAllStarLinkHistoryBatches(currentDate)
-    availableBatches.value = Array.isArray(payload?.batches) ? payload.batches : []
-    batchIndex.value = availableBatches.value.length ? availableBatches.value.length - 1 : 0
-  } catch (error) {
-    availableBatches.value = []
-    batchIndex.value = 0
-    emptyMessage.value = error?.message || '历史批次接口暂不可用。'
-  }
-}
-
-const switchBatch = async () => {
-  if (!currentBatch.value?.batchNo) {
+async function renderBatch(batchNo) {
+  if (!batchNo) {
     emptyMessage.value = '当前没有可展示的历史批次。'
+    return
+  }
+
+  const selectedOption = batchOptions.value.find((item) => item.batchNo === batchNo)
+  if (selectedOption && !selectedOption.selectable) {
+    emptyMessage.value = ''
+    statusMessage.value = `批次 ${selectedOption.label} 当前不可生成，请选择当前小时或更早的批次。`
     return
   }
 
@@ -519,95 +812,76 @@ const switchBatch = async () => {
   emptyMessage.value = ''
 
   try {
-    // 1. 先按当前批次读取瓦片元信息，确保前端知道应该加载哪组 tiles。
-    // 2. 再把旧关系图层清空，避免切换批次后仍然显示上一个小时的节点关系。
-    // 3. 最后更新 MapLibre 的矢量瓦片 source/layer，并把视角移动到该批次默认范围。
-    const tileMeta = await loadTileMeta(currentBatch.value.batchNo)
-    clearRelationLayers()
+    // 1. 先读取当前批次的高连接节点缓存，把它作为“该批次地图产物是否就绪”的判断依据。
+    // 2. 如果读取失败，则说明该小时批次尚未完成地图与拓扑构建，此时再触发 build-batch。
+    // 3. 构建完成后重新拉取拓扑缓存和瓦片元信息，确保前端看到的是最新产物。
+    try {
+      await loadTopConnectedNodes(batchNo)
+    } catch (error) {
+      statusMessage.value = `批次 ${batchNo} 尚未就绪，正在触发生成。`
+      await triggerAllStarLinkBuildBatch(batchNo)
+      await loadAvailableBatchSet()
+      await loadTopConnectedNodes(batchNo)
+    }
+
+    const tileMeta = await loadTileMeta(batchNo)
+    clearFocusLayers()
+    viewportEdges.value = []
     ensureTileSource(tileMeta)
     moveToDefaultView(tileMeta)
     statusMessage.value = `已切换到批次 ${currentBatchLabel.value}。`
 
     if (viewportEdgeEnabled.value) {
       await fetchViewportEdges()
+    } else {
+      updateDeckLayers()
     }
   } catch (error) {
-    emptyMessage.value = error?.message || '历史地图接口暂不可用。'
+    emptyMessage.value = error?.message || '当前批次渲染失败。'
     statusMessage.value = emptyMessage.value
   } finally {
     loadingBatch.value = false
   }
 }
 
-const handleBatchChange = async () => {
-  await switchBatch()
+async function handleBatchSelect(batchNo) {
+  await renderBatch(batchNo)
 }
 
-const handleViewportToggle = async () => {
+async function handleViewportToggle() {
   if (!viewportEdgeEnabled.value) {
     viewportEdges.value = []
     updateDeckLayers()
-    statusMessage.value = '已关闭视口关系线图层。'
+    statusMessage.value = '已关闭视口关系图层。'
+    return
+  }
+
+  if (isFocusMode.value) {
+    statusMessage.value = '当前处于节点聚焦态，退出聚焦后会恢复视口关系。'
     return
   }
 
   await fetchViewportEdges()
 }
 
-const reloadCurrentBatch = async () => {
-  await switchBatch()
-}
-
-const renderDefaultBatch = async () => {
-  loadingBatch.value = true
-  emptyMessage.value = ''
-
-  try {
-    // 1. 先固定使用默认批次号，便于联调时直接验证指定切片是否可访问。
-    // 2. 再主动拉取该批次的瓦片元信息，并替换当前地图的矢量瓦片 source/layer。
-    // 3. 最后把该批次同步到滑条和状态区，保证页面显示和实际渲染目标一致。
-    const tileMeta = await loadTileMeta(DEFAULT_RENDER_BATCH_NO)
-    currentTileMeta.value = tileMeta
-
-    const existingIndex = availableBatches.value.findIndex((item) => item.batchNo === DEFAULT_RENDER_BATCH_NO)
-    if (existingIndex >= 0) {
-      batchIndex.value = existingIndex
-    } else {
-      availableBatches.value.push({
-        batchNo: DEFAULT_RENDER_BATCH_NO,
-        label: DEFAULT_RENDER_BATCH_NO,
-        hasPoints: true,
-        hasEdges: true
-      })
-      batchIndex.value = availableBatches.value.length - 1
-    }
-
-    clearRelationLayers()
-    ensureTileSource(tileMeta)
-    moveToDefaultView(tileMeta)
-    statusMessage.value = `已按默认批次 ${DEFAULT_RENDER_BATCH_NO} 渲染地图。`
-
-    if (viewportEdgeEnabled.value) {
-      await fetchViewportEdges()
-    }
-  } catch (error) {
-    emptyMessage.value = error?.message || '默认批次渲染失败。'
-    statusMessage.value = emptyMessage.value
-  } finally {
-    loadingBatch.value = false
+async function reloadCurrentBatch() {
+  if (!selectedBatchNo.value) {
+    statusMessage.value = '请先选择一个小时批次。'
+    return
   }
+  await renderBatch(selectedBatchNo.value)
 }
 
 onMounted(async () => {
-  // 1. 先初始化底图容器和 deck overlay，保证后续切换批次时地图实例已就绪。
+  // 1. 先初始化底图和 deck 叠加层。
+  // 2. 再预加载已生成批次集合，用于下拉框显示“已生成 / 可生成 / 不可生成”状态。
+  // 3. 默认渲染当前整点小时，如无数据则自动触发生成。
   await nextTick()
   await initMap()
+  await loadAvailableBatchSet()
 
-  // 2. 再加载批次列表，用于保留滑条和页面状态。
-  await loadBatchList()
-
-  // 3. 测试阶段首次进入页面直接渲染固定批次，避免先落到当天无瓦片批次。
-  await renderDefaultBatch()
+  selectedBatchNo.value = latestPreferredBatchNo.value
+  await renderBatch(selectedBatchNo.value)
 })
 
 onBeforeUnmount(() => {
@@ -615,7 +889,6 @@ onBeforeUnmount(() => {
     mapInstance.remove()
     mapInstance = null
   }
-
   deckOverlay = null
 })
 </script>
@@ -670,9 +943,27 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
-.slider-item {
-  flex: 1;
-  min-width: 0;
+.batch-select-item {
+  min-width: 360px;
+}
+
+.batch-select {
+  width: 240px;
+}
+
+.batch-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.search-item {
+  flex-wrap: nowrap;
+}
+
+.node-search-input {
+  width: 180px;
 }
 
 .toolbar-side {
@@ -687,16 +978,11 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.batch-label {
-  min-width: 88px;
-  color: #2563eb;
-  font-weight: 600;
-}
-
 .map-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 16px;
+  margin-bottom: 16px;
 }
 
 .map-shell {
@@ -770,6 +1056,37 @@ onBeforeUnmount(() => {
   color: #64748b;
 }
 
+.topology-table-block {
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.table-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.table-header h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #111827;
+}
+
+.table-header p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.topology-table {
+  width: 100%;
+}
+
 @media (max-width: 1200px) {
   .map-layout {
     grid-template-columns: 1fr;
@@ -790,6 +1107,13 @@ onBeforeUnmount(() => {
 
   .toolbar-item {
     flex-wrap: wrap;
+  }
+
+  .batch-select-item,
+  .batch-select,
+  .node-search-input {
+    width: 100%;
+    min-width: 0;
   }
 
   .toolbar-side {

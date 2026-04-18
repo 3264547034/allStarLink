@@ -50,4 +50,24 @@ public class TilePathResolver {
     public Path resolveMbtilesPath(String batchNo) {
         return Paths.get(remoteMbtilesBaseDir).resolve("allstarlink_" + batchNo + ".mbtiles");
     }
+
+    /**
+     * 解析指定批次的本机拓扑边缓存文件路径。
+     *
+     * @param batchNo 小时级批次号
+     * @return 边缓存文件路径
+     */
+    public Path resolveTopologyEdgesPath(String batchNo) {
+        return resolveTileDirectory().resolve("allstarlink_" + batchNo + "_edges.json");
+    }
+
+    /**
+     * 解析指定批次的本机拓扑邻接索引文件路径。
+     *
+     * @param batchNo 小时级批次号
+     * @return 邻接索引文件路径
+     */
+    public Path resolveTopologyAdjacencyPath(String batchNo) {
+        return resolveTileDirectory().resolve("allstarlink_" + batchNo + "_adjacency.json");
+    }
 }

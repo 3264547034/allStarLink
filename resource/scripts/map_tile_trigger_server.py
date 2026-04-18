@@ -2,12 +2,14 @@
 # -*- coding: utf-8 -*-
 
 """
-Linux 侧地图切片触发服务。
+Linux 地图切片触发服务。
 
 职责：
-1. 接收后端上传的 GeoJSON 文件并保存到本机目录。
-2. 接收指定 batchNo 的切片请求。
-3. 在 Linux 本机执行 docker exec 调用 tippecanoe 完成切片。
+1. 接收后端上传的 GeoJSON 文件并保存到 Linux 本机目录。
+2. 接收后端上传的拓扑缓存文件并保存到 Linux 本机目录。
+3. 接收指定 batchNo 的切片请求。
+4. 在 Linux 本机执行 docker exec 调用 tippecanoe 完成切片。
+5. 切片完成后自动重建 TileServer GL 的 config.json，并发送 HUP 信号热重载。
 """
 
 import json
@@ -22,7 +24,13 @@ HOST = os.getenv("MAP_TILE_TRIGGER_HOST", "0.0.0.0")
 PORT = int(os.getenv("MAP_TILE_TRIGGER_PORT", "8090"))
 DATA_DIR = os.getenv("MAP_TILE_DATA_DIR", "/opt/allstarlink/data")
 TILES_DIR = os.getenv("MAP_TILE_TILES_DIR", "/opt/allstarlink/tiles/allstarlink")
+TOPOLOGY_DIR = os.getenv("MAP_TILE_TOPOLOGY_DIR", "/opt/allstarlink/topology")
 CONTAINER_NAME = os.getenv("MAP_TILE_CONTAINER_NAME", "allstarlink-tile-builder")
+TILE_SERVER_CONTAINER = os.getenv("MAP_TILE_SERVER_CONTAINER_NAME", "allstarlink-tile-server")
+TILE_SERVER_CONFIG_PATH = os.getenv(
+    "MAP_TILE_SERVER_CONFIG_PATH",
+    os.path.join(TILES_DIR, "config.json")
+)
 DEFAULT_LAYER_NAME = os.getenv("MAP_TILE_LAYER_NAME", "allstarlink_points")
 DEFAULT_MIN_ZOOM = int(os.getenv("MAP_TILE_MIN_ZOOM", "0"))
 DEFAULT_MAX_ZOOM = int(os.getenv("MAP_TILE_MAX_ZOOM", "14"))
@@ -42,6 +50,9 @@ class MapTileTriggerHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/upload-geojson":
             self.handle_upload_geojson(parsed)
+            return
+        if parsed.path == "/upload-topology":
+            self.handle_upload_topology(parsed)
             return
         if parsed.path == "/build-batch":
             self.handle_build_batch()
@@ -76,6 +87,39 @@ class MapTileTriggerHandler(BaseHTTPRequestHandler):
             "path": file_path
         })
 
+    def handle_upload_topology(self, parsed):
+        """
+        处理拓扑缓存上传请求。
+        """
+        query = parse_qs(parsed.query)
+        batch_no = (query.get("batchNo") or [None])[0]
+        cache_type = (query.get("type") or [None])[0]
+        if not self.is_valid_batch_no(batch_no):
+            self.write_json(400, {"success": False, "message": "batchNo 格式必须为 yyyyMMddHH"})
+            return
+        if cache_type not in ("edges", "adjacency"):
+            self.write_json(400, {"success": False, "message": "type 仅支持 edges 或 adjacency"})
+            return
+
+        content_length = int(self.headers.get("Content-Length", "0"))
+        if content_length <= 0:
+            self.write_json(400, {"success": False, "message": "上传内容不能为空"})
+            return
+
+        file_path = self.resolve_topology_path(batch_no, cache_type)
+        os.makedirs(TOPOLOGY_DIR, exist_ok=True)
+
+        with open(file_path, "wb") as file_obj:
+            file_obj.write(self.rfile.read(content_length))
+
+        self.write_json(200, {
+            "success": True,
+            "message": "拓扑缓存上传成功",
+            "batchNo": batch_no,
+            "type": cache_type,
+            "path": file_path
+        })
+
     def handle_build_batch(self):
         """
         处理切片触发请求。
@@ -99,9 +143,9 @@ class MapTileTriggerHandler(BaseHTTPRequestHandler):
         try:
             os.makedirs(TILES_DIR, exist_ok=True)
 
-            # 1. 先根据 batchNo 拼出 Linux 本机的输入输出文件路径。
-            # 2. 再通过 docker exec 调用容器内的 tippecanoe 执行切片。
-            # 3. 最后校验目标 mbtiles 是否生成成功，并把结果返回给调用方。
+            # 1. 先根据 batchNo 组装容器内的输入输出路径。
+            # 2. 再通过 docker exec 调用 tippecanoe 执行切片。
+            # 3. 这里显式关闭低缩放层默认抽稀，尽量在大视野下保留更多节点。
             command = [
                 "docker",
                 "exec",
@@ -125,11 +169,16 @@ class MapTileTriggerHandler(BaseHTTPRequestHandler):
             if not os.path.exists(mbtiles_path):
                 raise RuntimeError("切片命令执行完成，但未找到 MBTiles: %s" % mbtiles_path)
 
+            # 4. 切片成功后自动重建 TileServer GL 配置，确保新批次被注册。
+            # 5. 仅在配置内容变化时发送 HUP 信号，避免无意义热重载。
+            config_reloaded = refresh_tileserver_config()
+
             self.write_json(200, {
                 "success": True,
                 "message": "切片成功",
                 "batchNo": batch_no,
-                "path": mbtiles_path
+                "path": mbtiles_path,
+                "tileServerConfigReloaded": config_reloaded
             })
         except subprocess.CalledProcessError as exception:
             stderr = (exception.stderr or "").strip()
@@ -205,6 +254,59 @@ class MapTileTriggerHandler(BaseHTTPRequestHandler):
         """
         return os.path.join(TILES_DIR, "allstarlink_%s.mbtiles" % batch_no)
 
+    @staticmethod
+    def resolve_topology_path(batch_no, cache_type):
+        """
+        解析 Linux 上的拓扑缓存文件路径。
+        """
+        return os.path.join(TOPOLOGY_DIR, "allstarlink_%s_%s.json" % (batch_no, cache_type))
+
+
+def build_tileserver_config():
+    """
+    扫描当前 mbtiles 目录，并生成 TileServer GL 的多数据源配置。
+    """
+    data_sources = {}
+    for file_name in sorted(os.listdir(TILES_DIR)):
+        if not file_name.endswith(".mbtiles"):
+            continue
+        tileset_name = os.path.splitext(file_name)[0]
+        data_sources[tileset_name] = {
+            "mbtiles": file_name
+        }
+
+    # 只显式声明 data 段，避免覆盖镜像内置的 styles/icons/fonts 静态资源路径。
+    return {
+        "data": data_sources
+    }
+
+
+def refresh_tileserver_config():
+    """
+    重建 TileServer GL 配置，并在内容变化时发送 HUP 信号进行热重载。
+    """
+    new_config = build_tileserver_config()
+    new_content = json.dumps(new_config, ensure_ascii=False, indent=2) + "\n"
+
+    old_content = ""
+    if os.path.exists(TILE_SERVER_CONFIG_PATH):
+        with open(TILE_SERVER_CONFIG_PATH, "r", encoding="utf-8") as file_obj:
+            old_content = file_obj.read()
+
+    if new_content == old_content:
+        return False
+
+    with open(TILE_SERVER_CONFIG_PATH, "w", encoding="utf-8") as file_obj:
+        file_obj.write(new_content)
+
+    subprocess.run(
+        ["docker", "kill", "-s", "HUP", TILE_SERVER_CONTAINER],
+        check=True,
+        capture_output=True,
+        text=True
+    )
+    return True
+
 
 def main():
     """
@@ -212,12 +314,23 @@ def main():
     """
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(TILES_DIR, exist_ok=True)
+    os.makedirs(TOPOLOGY_DIR, exist_ok=True)
+
+    # 1. 服务启动时先初始化一次 TileServer GL 配置，保证已有批次可被自动注册。
+    # 2. 如果 tile-server 当前已运行，这一步会在配置变更时顺手完成一次热重载。
+    try:
+        refresh_tileserver_config()
+    except Exception as exception:
+        print("failed to initialize tile server config: %s" % exception)
 
     server = HTTPServer((HOST, PORT), MapTileTriggerHandler)
     print("map tile trigger server listening on %s:%s" % (HOST, PORT))
     print("data dir: %s" % DATA_DIR)
     print("tiles dir: %s" % TILES_DIR)
+    print("topology dir: %s" % TOPOLOGY_DIR)
     print("container: %s" % CONTAINER_NAME)
+    print("tile-server container: %s" % TILE_SERVER_CONTAINER)
+    print("tile-server config: %s" % TILE_SERVER_CONFIG_PATH)
     server.serve_forever()
 
 

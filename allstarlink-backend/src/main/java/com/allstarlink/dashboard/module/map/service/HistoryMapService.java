@@ -3,6 +3,7 @@ package com.allstarlink.dashboard.module.map.service;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapNodeEdgesResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTileMetaResponse;
+import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapViewportEdgesResponse;
 
 /**
@@ -35,6 +36,15 @@ public interface HistoryMapService {
      * @return 一跳关系响应
      */
     HistoryMapNodeEdgesResponse getAllStarLinkEdgesByNode(String batchNo, String nodeId, Integer limit);
+
+    /**
+     * 查询指定批次连接数最高的节点列表。
+     *
+     * @param batchNo 批次号
+     * @param limit   返回上限
+     * @return 高连接节点列表
+     */
+    HistoryMapTopNodeListResponse getAllStarLinkTopNodes(String batchNo, Integer limit);
 
     /**
      * 查询视口内的有限关系边。

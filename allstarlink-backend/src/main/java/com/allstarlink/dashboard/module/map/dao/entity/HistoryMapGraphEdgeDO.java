@@ -25,4 +25,19 @@ public class HistoryMapGraphEdgeDO {
     private String direction;
 
     private Boolean active;
+
+    /**
+     * 当前视口内源节点的连接数。
+     */
+    private Integer sourceDegree;
+
+    /**
+     * 当前视口内目标节点的连接数。
+     */
+    private Integer targetDegree;
+
+    /**
+     * 当前视口内边的排序权重。
+     */
+    private Integer edgeWeight;
 }

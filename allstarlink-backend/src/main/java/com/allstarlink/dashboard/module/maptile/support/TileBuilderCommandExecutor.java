@@ -22,10 +22,13 @@ import java.util.Map;
 @Component
 public class TileBuilderCommandExecutor {
 
-    @Value("${map-tile.trigger-service-upload-url:http://127.0.0.1:8090/upload-geojson}")
+    @Value("${map-tile.trigger-service-upload-url:http://47.99.202.22:8090/upload-geojson}")
     private String triggerServiceUploadUrl;
 
-    @Value("${map-tile.trigger-service-url:http://127.0.0.1:8090/build-batch}")
+    @Value("${map-tile.trigger-service-topology-upload-url:http://47.99.202.22:8090/upload-topology}")
+    private String triggerServiceTopologyUploadUrl;
+
+    @Value("${map-tile.trigger-service-url:http://47.99.202.22:8090/build-batch}")
     private String triggerServiceUrl;
 
     private final RestTemplate restTemplate = new RestTemplate();
@@ -67,6 +70,44 @@ public class TileBuilderCommandExecutor {
             throw new RuntimeException(buildHttpErrorMessage("调用 Linux GeoJSON 上传接口失败", exception), exception);
         } catch (Exception exception) {
             throw new RuntimeException("调用 Linux GeoJSON 上传接口失败", exception);
+        }
+    }
+
+    /**
+     * 上传拓扑缓存文件到 Linux 服务器。
+     *
+     * @param batchNo    小时级批次号
+     * @param cacheType  缓存类型，支持 edges / adjacency
+     * @param cachePath  本机缓存文件路径
+     */
+    public void uploadTopologyCache(String batchNo, String cacheType, Path cachePath) {
+        try {
+            byte[] content = Files.readAllBytes(cachePath);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+
+            ResponseEntity<Map> response = restTemplate.postForEntity(
+                    triggerServiceTopologyUploadUrl + "?batchNo=" + batchNo + "&type=" + cacheType,
+                    new HttpEntity<byte[]>(content, headers),
+                    Map.class
+            );
+
+            Map<?, ?> body = response.getBody();
+            if (body == null) {
+                throw new RuntimeException("Linux 拓扑缓存上传接口返回为空");
+            }
+
+            Object success = body.get("success");
+            if (!(success instanceof Boolean) || !((Boolean) success)) {
+                throw new RuntimeException("Linux 拓扑缓存上传失败: " + body.get("message"));
+            }
+        } catch (IOException exception) {
+            throw new RuntimeException("读取拓扑缓存文件失败", exception);
+        } catch (HttpStatusCodeException exception) {
+            throw new RuntimeException(buildHttpErrorMessage("调用 Linux 拓扑缓存上传接口失败", exception), exception);
+        } catch (Exception exception) {
+            throw new RuntimeException("调用 Linux 拓扑缓存上传接口失败", exception);
         }
     }
 

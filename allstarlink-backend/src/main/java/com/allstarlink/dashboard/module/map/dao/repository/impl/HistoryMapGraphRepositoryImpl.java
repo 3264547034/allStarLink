@@ -20,13 +20,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository {
 
+    private static final String NODE_TYPE_ALLSTARLINK = "allstarlink";
+
     private final Driver neo4jDriver;
 
     @Override
     public List<HistoryMapGraphEdgeDO> listEdgesByNode(String batchNo, String nodeId, int limit) {
         String uniqueId = nodeId + "_" + batchNo;
         String cypher =
-                "MATCH (n:Node {unique_id: $uniqueId})-[r:CONNECTED_TO]-(m:Node) " +
+                "MATCH (n:Node {unique_id: $uniqueId, node_type: $nodeType})-[r:CONNECTED_TO]-(m:Node {node_type: $nodeType}) " +
                         "RETURN startNode(r).node_id AS sourceNodeId, " +
                         "       endNode(r).node_id AS targetNodeId, " +
                         "       startNode(r).lon AS sourceLng, " +
@@ -41,24 +43,10 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
         try (Session session = neo4jDriver.session()) {
             List<Record> records = session.run(cypher, Values.parameters(
                     "uniqueId", uniqueId,
+                    "nodeType", NODE_TYPE_ALLSTARLINK,
                     "limit", limit
             )).list();
-
-            List<HistoryMapGraphEdgeDO> results = new ArrayList<HistoryMapGraphEdgeDO>(records.size());
-            for (Record record : records) {
-                HistoryMapGraphEdgeDO item = new HistoryMapGraphEdgeDO();
-                item.setSourceNodeId(asString(record, "sourceNodeId"));
-                item.setTargetNodeId(asString(record, "targetNodeId"));
-                item.setSourceLng(asDouble(record, "sourceLng"));
-                item.setSourceLat(asDouble(record, "sourceLat"));
-                item.setTargetLng(asDouble(record, "targetLng"));
-                item.setTargetLat(asDouble(record, "targetLat"));
-                item.setStatus(asString(record, "status"));
-                item.setDirection(asString(record, "direction"));
-                item.setActive(asBoolean(record, "active"));
-                results.add(item);
-            }
-            return results;
+            return convertEdgeRecords(records);
         }
     }
 
@@ -66,7 +54,7 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
     public List<HistoryMapGraphNodeDO> listNodesByNode(String batchNo, String nodeId, int limit) {
         String uniqueId = nodeId + "_" + batchNo;
         String cypher =
-                "MATCH (n:Node {unique_id: $uniqueId})-[r:CONNECTED_TO]-(m:Node) " +
+                "MATCH (n:Node {unique_id: $uniqueId, node_type: $nodeType})-[r:CONNECTED_TO]-(m:Node {node_type: $nodeType}) " +
                         "RETURN n.node_id AS primaryNodeId, " +
                         "       n.callsign AS primaryCallsign, " +
                         "       coalesce(n.location_desc, n.siteName) AS primaryLocation, " +
@@ -84,6 +72,7 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
         try (Session session = neo4jDriver.session()) {
             List<Record> records = session.run(cypher, Values.parameters(
                     "uniqueId", uniqueId,
+                    "nodeType", NODE_TYPE_ALLSTARLINK,
                     "limit", limit
             )).list();
 
@@ -126,12 +115,14 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
                                                            int limit) {
         String cypher =
                 "MATCH (src:Node)-[r:CONNECTED_TO]->(dst:Node) " +
-                        "WHERE src.batch_no = $batchNo " +
-                        "  AND dst.batch_no = $batchNo " +
-                        "  AND r.batch_no = $batchNo " +
-                        "  AND src.lon >= $west AND src.lon <= $east " +
-                        "  AND src.lat >= $south AND src.lat <= $north " +
-                        "  AND dst.lon >= $west AND dst.lon <= $east " +
+                "WHERE src.batch_no = $batchNo " +
+                "  AND dst.batch_no = $batchNo " +
+                "  AND r.batch_no = $batchNo " +
+                "  AND src.node_type = $nodeType " +
+                "  AND dst.node_type = $nodeType " +
+                "  AND src.lon >= $west AND src.lon <= $east " +
+                "  AND src.lat >= $south AND src.lat <= $north " +
+                "  AND dst.lon >= $west AND dst.lon <= $east " +
                         "  AND dst.lat >= $south AND dst.lat <= $north " +
                         "RETURN src.node_id AS sourceNodeId, " +
                         "       dst.node_id AS targetNodeId, " +
@@ -147,11 +138,44 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
         try (Session session = neo4jDriver.session()) {
             List<Record> records = session.run(cypher, Values.parameters(
                     "batchNo", batchNo,
+                    "nodeType", NODE_TYPE_ALLSTARLINK,
                     "west", west,
                     "south", south,
                     "east", east,
                     "north", north,
                     "limit", limit
+            )).list();
+            return convertEdgeRecords(records);
+        }
+    }
+
+    @Override
+    public List<HistoryMapGraphEdgeDO> listAllEdgesByBatch(String batchNo) {
+        String cypher =
+                "MATCH (src:Node)-[r:CONNECTED_TO]->(dst:Node) " +
+                "WHERE src.batch_no = $batchNo " +
+                "  AND dst.batch_no = $batchNo " +
+                "  AND r.batch_no = $batchNo " +
+                "  AND src.node_type = $nodeType " +
+                "  AND dst.node_type = $nodeType " +
+                "RETURN src.node_id AS sourceNodeId, " +
+                        "       dst.node_id AS targetNodeId, " +
+                        "       src.lon AS sourceLng, " +
+                        "       src.lat AS sourceLat, " +
+                        "       dst.lon AS targetLng, " +
+                        "       dst.lat AS targetLat, " +
+                        "       src.callsign AS sourceCallsign, " +
+                        "       dst.callsign AS targetCallsign, " +
+                        "       src.connections AS sourceConnections, " +
+                        "       dst.connections AS targetConnections, " +
+                        "       r.status AS status, " +
+                        "       r.direction AS direction, " +
+                        "       r.active AS active";
+
+        try (Session session = neo4jDriver.session()) {
+            List<Record> records = session.run(cypher, Values.parameters(
+                    "batchNo", batchNo,
+                    "nodeType", NODE_TYPE_ALLSTARLINK
             )).list();
 
             List<HistoryMapGraphEdgeDO> results = new ArrayList<HistoryMapGraphEdgeDO>(records.size());
@@ -170,6 +194,67 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
             }
             return results;
         }
+    }
+
+    @Override
+    public List<HistoryMapGraphNodeDO> listAllNodesByBatch(String batchNo) {
+        String cypher =
+                "MATCH (n:Node) " +
+                        "WHERE n.batch_no = $batchNo " +
+                        "  AND n.node_type = $nodeType " +
+                        "RETURN n.node_id AS nodeId, " +
+                        "       n.callsign AS callsign, " +
+                        "       coalesce(n.location_desc, n.siteName) AS location, " +
+                        "       n.country AS country, " +
+                        "       n.connections AS connections, " +
+                        "       n.lon AS longitude, " +
+                        "       n.lat AS latitude";
+
+        try (Session session = neo4jDriver.session()) {
+            List<Record> records = session.run(cypher, Values.parameters(
+                    "batchNo", batchNo,
+                    "nodeType", NODE_TYPE_ALLSTARLINK
+            )).list();
+
+            List<HistoryMapGraphNodeDO> results = new ArrayList<HistoryMapGraphNodeDO>(records.size());
+            for (Record record : records) {
+                HistoryMapGraphNodeDO item = new HistoryMapGraphNodeDO();
+                item.setNodeId(asString(record, "nodeId"));
+                item.setCallsign(asString(record, "callsign"));
+                item.setLocation(asString(record, "location"));
+                item.setCountry(asString(record, "country"));
+                item.setConnections(asInteger(record, "connections"));
+                item.setLongitude(asDouble(record, "longitude"));
+                item.setLatitude(asDouble(record, "latitude"));
+                item.setPrimary(Boolean.FALSE);
+                results.add(item);
+            }
+            return results;
+        }
+    }
+
+    /**
+     * 将 Neo4j 查询结果转换为统一的边对象。
+     *
+     * @param records Neo4j 记录列表
+     * @return 边对象列表
+     */
+    private List<HistoryMapGraphEdgeDO> convertEdgeRecords(List<Record> records) {
+        List<HistoryMapGraphEdgeDO> results = new ArrayList<HistoryMapGraphEdgeDO>(records.size());
+        for (Record record : records) {
+            HistoryMapGraphEdgeDO item = new HistoryMapGraphEdgeDO();
+            item.setSourceNodeId(asString(record, "sourceNodeId"));
+            item.setTargetNodeId(asString(record, "targetNodeId"));
+            item.setSourceLng(asDouble(record, "sourceLng"));
+            item.setSourceLat(asDouble(record, "sourceLat"));
+            item.setTargetLng(asDouble(record, "targetLng"));
+            item.setTargetLat(asDouble(record, "targetLat"));
+            item.setStatus(asString(record, "status"));
+            item.setDirection(asString(record, "direction"));
+            item.setActive(asBoolean(record, "active"));
+            results.add(item);
+        }
+        return results;
     }
 
     private String asString(Record record, String key) {

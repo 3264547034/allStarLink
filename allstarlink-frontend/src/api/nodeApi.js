@@ -88,6 +88,18 @@ class NodeApi {
     })
   }
 
+  async getAllStarLinkTopConnectedNodes(batchNo, limit = 20) {
+    return apiClient.get('/v1/map/history/allstarlink/nodes/top-connected', {
+      params: { batchNo, limit }
+    })
+  }
+
+  async triggerAllStarLinkBuildBatch(batchNo) {
+    return apiClient.post('/v1/map-tiles/allstarlink/build-batch', null, {
+      params: { batchNo }
+    })
+  }
+
   async getAllStarLinkEdgesByBbox(params) {
     return apiClient.get('/v1/map/history/allstarlink/edges/by-bbox', {
       params
@@ -105,4 +117,8 @@ export const getAllStarLinkHistoryBatches = (date) => nodeApi.getAllStarLinkHist
 export const getAllStarLinkTileMeta = (batchNo) => nodeApi.getAllStarLinkTileMeta(batchNo)
 export const getAllStarLinkEdgesByNode = (batchNo, nodeId, limit) =>
   nodeApi.getAllStarLinkEdgesByNode(batchNo, nodeId, limit)
+export const getAllStarLinkTopConnectedNodes = (batchNo, limit) =>
+  nodeApi.getAllStarLinkTopConnectedNodes(batchNo, limit)
+export const triggerAllStarLinkBuildBatch = (batchNo) =>
+  nodeApi.triggerAllStarLinkBuildBatch(batchNo)
 export const getAllStarLinkEdgesByBbox = (params) => nodeApi.getAllStarLinkEdgesByBbox(params)

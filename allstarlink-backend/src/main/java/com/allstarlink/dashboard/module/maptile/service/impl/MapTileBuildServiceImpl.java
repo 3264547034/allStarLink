@@ -3,6 +3,7 @@ package com.allstarlink.dashboard.module.maptile.service.impl;
 import com.allstarlink.dashboard.module.maptile.model.dto.TileBuilderCommandDto;
 import com.allstarlink.dashboard.module.maptile.service.MapTileBuildService;
 import com.allstarlink.dashboard.module.maptile.service.MapTileGeoJsonExportService;
+import com.allstarlink.dashboard.module.maptile.service.MapTileTopologyCacheExportService;
 import com.allstarlink.dashboard.module.maptile.support.BatchNoResolver;
 import com.allstarlink.dashboard.module.maptile.support.TileBuilderCommandExecutor;
 import com.allstarlink.dashboard.module.maptile.support.TilePathResolver;
@@ -24,6 +25,8 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
     private final BatchNoResolver batchNoResolver;
 
     private final MapTileGeoJsonExportService mapTileGeoJsonExportService;
+
+    private final MapTileTopologyCacheExportService mapTileTopologyCacheExportService;
 
     private final TileBuilderCommandExecutor tileBuilderCommandExecutor;
 
@@ -49,14 +52,19 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
 
     @Override
     public void buildBatch(String batchNo) {
-        // 1. 先在本机导出指定批次的 GeoJSON，确保 MySQL 查询和 GeoJSON 结构由后端统一控制。
-        // 2. 再把本机导出的 GeoJSON 上传到 Linux 服务器，保证远端切片服务能读取到同名文件。
-        // 3. 最后调用 Linux 切片接口，由 Linux 本机执行 docker exec 完成 tippecanoe 切片。
+        // 1. 先导出点 GeoJSON 和拓扑缓存，保证点图层与关系数据使用同一个 batchNo。
+        // 2. 再把 GeoJSON 和两类拓扑缓存同时同步到 Linux，避免最终产物只停留在本机。
+        // 3. 最后触发 Linux 切片，让远端 tiles 与拓扑缓存一并完成更新。
         Path geoJsonPath = mapTileGeoJsonExportService.exportGeoJson(batchNo);
+        mapTileTopologyCacheExportService.exportTopologyCache(batchNo);
+        Path edgesCachePath = tilePathResolver.resolveTopologyEdgesPath(batchNo);
+        Path adjacencyCachePath = tilePathResolver.resolveTopologyAdjacencyPath(batchNo);
         tileBuilderCommandExecutor.uploadGeoJson(batchNo, geoJsonPath);
+        tileBuilderCommandExecutor.uploadTopologyCache(batchNo, "edges", edgesCachePath);
+        tileBuilderCommandExecutor.uploadTopologyCache(batchNo, "adjacency", adjacencyCachePath);
         tileBuilderCommandExecutor.buildBatch(createCommand(batchNo, geoJsonPath));
 
-        log.info("地图切片任务执行完成，batchNo={}, geoJsonPath={}", batchNo, geoJsonPath);
+        log.info("地图切片与拓扑缓存任务执行完成，batchNo={}, geoJsonPath={}", batchNo, geoJsonPath);
     }
 
     /**

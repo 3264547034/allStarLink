@@ -57,15 +57,24 @@ public class HistoryMapConverter {
      */
     public HistoryMapEdgeResponse toEdgeResponse(HistoryMapGraphEdgeDO dataObject) {
         HistoryMapEdgeResponse response = new HistoryMapEdgeResponse();
+
+        // 1. 先写入弧线绘制所需的起终点和几何坐标。
         response.setSourceNodeId(dataObject.getSourceNodeId());
         response.setTargetNodeId(dataObject.getTargetNodeId());
         response.setSourceLng(dataObject.getSourceLng());
         response.setSourceLat(dataObject.getSourceLat());
         response.setTargetLng(dataObject.getTargetLng());
         response.setTargetLat(dataObject.getTargetLat());
+
+        // 2. 再补充关系状态字段，便于前端后续扩展颜色或图例。
         response.setStatus(dataObject.getStatus());
         response.setDirection(dataObject.getDirection());
         response.setActive(dataObject.getActive());
+
+        // 3. 最后补充视口排序权重，供前端按强弱调节线宽和透明度。
+        response.setSourceDegree(dataObject.getSourceDegree());
+        response.setTargetDegree(dataObject.getTargetDegree());
+        response.setEdgeWeight(dataObject.getEdgeWeight());
         return response;
     }
 }

@@ -47,4 +47,20 @@ public interface HistoryMapGraphRepository {
                                                     double east,
                                                     double north,
                                                     int limit);
+
+    /**
+     * 查询指定批次的全量关系边。
+     *
+     * @param batchNo 小时批次号
+     * @return 全量边列表
+     */
+    List<HistoryMapGraphEdgeDO> listAllEdgesByBatch(String batchNo);
+
+    /**
+     * 查询指定批次的全量节点。
+     *
+     * @param batchNo 小时批次号
+     * @return 全量节点列表
+     */
+    List<HistoryMapGraphNodeDO> listAllNodesByBatch(String batchNo);
 }

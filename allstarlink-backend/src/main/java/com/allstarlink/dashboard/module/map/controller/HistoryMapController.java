@@ -5,6 +5,7 @@ import com.allstarlink.dashboard.framework.web.Results;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapNodeEdgesResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTileMetaResponse;
+import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapViewportEdgesResponse;
 import com.allstarlink.dashboard.module.map.service.HistoryMapService;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +61,19 @@ public class HistoryMapController {
                                                            @RequestParam("nodeId") String nodeId,
                                                            @RequestParam(value = "limit", required = false) Integer limit) {
         return Results.success(historyMapService.getAllStarLinkEdgesByNode(batchNo, nodeId, limit));
+    }
+
+    /**
+     * 查询当前批次连接数最高的节点列表。
+     *
+     * @param batchNo 小时批次号
+     * @param limit   返回上限
+     * @return 高连接节点列表
+     */
+    @GetMapping("/nodes/top-connected")
+    public Result<HistoryMapTopNodeListResponse> topConnectedNodes(@RequestParam("batchNo") String batchNo,
+                                                                   @RequestParam(value = "limit", required = false) Integer limit) {
+        return Results.success(historyMapService.getAllStarLinkTopNodes(batchNo, limit));
     }
 
     /**

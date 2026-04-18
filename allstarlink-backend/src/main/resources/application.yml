@@ -31,9 +31,16 @@ spring:
     database: 0
   neo4j:
     uri: bolt://47.99.202.22:7687
+    connection-timeout: 15s
+    max-transaction-retry-time: 15s
     authentication:
       username: neo4j
       password: 0595
+    pool:
+      max-connection-pool-size: 20
+      connection-acquisition-timeout: 30s
+      max-connection-lifetime: 10m
+      idle-time-before-connection-test: 2m
   sql:
     init:
       mode: never
