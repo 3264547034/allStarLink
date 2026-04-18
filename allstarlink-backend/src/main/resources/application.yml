@@ -4,13 +4,20 @@ server:
     context-path: /api
 
 spring:
-  application:
-    name: allstarlink-backend
   datasource:
-    url: jdbc:mysql://47.99.202.22:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8
+    url: jdbc:mysql://47.99.202.22:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&autoReconnect=true&tcpKeepAlive=true
     driver-class-name: com.mysql.cj.jdbc.Driver
     username: root
     password: 0595
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      validation-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 540000
+      keepalive-time: 120000
+
   data:
     redis:
       host: 47.99.202.22
@@ -53,9 +60,23 @@ framework:
       prefix: "allstarlink:"
 
 map-tile:
-  base-dir: /opt/allstarlink/tiles/allstarlink
+  dev-base-dir:  D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
+  prod-base-dir: /opt/allstarlink/tiles/allstarlink
   tile-builder-executable: tile-builder
+  trigger-service-upload-url: http://47.99.202.22:8090/upload-geojson
+  trigger-service-url: http://47.99.202.22:8090/build-batch
   layer-name: allstarlink_points
   min-zoom: 0
   max-zoom: 14
   timeout-seconds: 120
+
+map:
+  history:
+    allstarlink:
+      tile-url-pattern: http://47.99.202.22:8088/data/allstarlink_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: allstarlink_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: -118.114014
+      default-center-lat: 33.733476
+      default-zoom: 5

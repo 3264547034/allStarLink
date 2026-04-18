@@ -3,31 +3,33 @@
     <div class="page-header">
       <h1>全球无线电节点洞察平台</h1>
       <p class="header-description">
-        当前阶段先展示三类数据源的基础信息和总体规模，作为前端增量改造的第一步。
+        首页先聚焦 AllStarLink 历史地图与全局概览，节点查询、统计和后续拓扑分析逐步补齐。
       </p>
     </div>
 
     <div class="overview-cards">
       <el-row :gutter="20">
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="总节点数" :count="statsOverview.totalNodes || 0" icon="◎" color="#409EFF" />
+          <stats-card title="总节点数" :count="statsOverview.totalNodes || 0" icon="N" color="#409EFF" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="在线节点" :count="statsOverview.onlineNodes || 0" icon="●" color="#67C23A" />
+          <stats-card title="在线节点" :count="statsOverview.onlineNodes || 0" icon="O" color="#67C23A" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="可映射节点" :count="statsOverview.mappableNodes || 0" icon="⌖" color="#E6A23C" />
+          <stats-card title="可映射节点" :count="statsOverview.mappableNodes || 0" icon="M" color="#E6A23C" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="数据源数量" :count="statsOverview.dataSourceCount || 0" icon="◈" color="#F56C6C" />
+          <stats-card title="数据源数量" :count="statsOverview.dataSourceCount || 0" icon="S" color="#F56C6C" />
         </el-col>
       </el-row>
     </div>
 
+    <home-history-map />
+
     <el-card shadow="hover" class="datasource-card">
       <template #header>
         <div class="card-header">
-          <span>三数据源基础信息</span>
+          <span>数据源概览</span>
           <el-button type="primary" link @click="loadDashboardData" :disabled="loading">
             刷新
           </el-button>
@@ -64,10 +66,10 @@
     <div class="entry-section">
       <el-card shadow="hover">
         <template #header>
-          <span>节点基础信息入口</span>
+          <span>节点查询入口</span>
         </template>
         <p class="entry-text">
-          当前前端已优先接入三数据源节点基础查询能力。后续地图、统计趋势和画像能力将在接口稳定后逐步恢复。
+          当前首页先提供历史地图与基础概览，完整节点筛选、详情与统计能力仍然保留在节点页面中。
         </p>
         <router-link to="/nodes" class="entry-link">进入节点查询</router-link>
       </el-card>
@@ -79,6 +81,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElButton, ElCard, ElCol, ElMessage, ElRow, ElTag } from 'element-plus'
 import StatsCard from '@/components/StatsCard.vue'
+import HomeHistoryMap from '@/components/home/HomeHistoryMap.vue'
 import { getDataSourceOverview, getStatsOverview } from '@/api/nodeApi'
 
 const loading = ref(false)
@@ -138,7 +141,7 @@ const formatDateTime = (dateStr) => {
 
   try {
     return new Date(dateStr).toLocaleString('zh-CN')
-  } catch {
+  } catch (error) {
     return dateStr
   }
 }

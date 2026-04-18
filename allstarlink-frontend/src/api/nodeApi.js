@@ -69,6 +69,30 @@ class NodeApi {
 
     return apiClient.get(sourceConfig.detail(identity))
   }
+
+  async getAllStarLinkHistoryBatches(date) {
+    return apiClient.get('/v1/map/history/allstarlink/batches', {
+      params: { date }
+    })
+  }
+
+  async getAllStarLinkTileMeta(batchNo) {
+    return apiClient.get('/v1/map/history/allstarlink/tiles/meta', {
+      params: { batchNo }
+    })
+  }
+
+  async getAllStarLinkEdgesByNode(batchNo, nodeId, limit = 100) {
+    return apiClient.get('/v1/map/history/allstarlink/edges/by-node', {
+      params: { batchNo, nodeId, limit }
+    })
+  }
+
+  async getAllStarLinkEdgesByBbox(params) {
+    return apiClient.get('/v1/map/history/allstarlink/edges/by-bbox', {
+      params
+    })
+  }
 }
 
 export const nodeApi = new NodeApi()
@@ -77,3 +101,8 @@ export const getStatsOverview = () => nodeApi.getStatsOverview()
 export const getDataSourceOverview = () => nodeApi.getDataSourceOverview()
 export const getNodePageBySource = (source, params) => nodeApi.getNodePageBySource(source, params)
 export const getNodeDetailBySource = (source, identity) => nodeApi.getNodeDetailBySource(source, identity)
+export const getAllStarLinkHistoryBatches = (date) => nodeApi.getAllStarLinkHistoryBatches(date)
+export const getAllStarLinkTileMeta = (batchNo) => nodeApi.getAllStarLinkTileMeta(batchNo)
+export const getAllStarLinkEdgesByNode = (batchNo, nodeId, limit) =>
+  nodeApi.getAllStarLinkEdgesByNode(batchNo, nodeId, limit)
+export const getAllStarLinkEdgesByBbox = (params) => nodeApi.getAllStarLinkEdgesByBbox(params)
