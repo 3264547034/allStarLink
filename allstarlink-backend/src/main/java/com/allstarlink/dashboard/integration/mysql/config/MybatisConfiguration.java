@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
  * @author Codex
  */
 @Configuration
-@MapperScan(basePackages = "com.allstarlink.dashboard.domain", annotationClass = Mapper.class)
+@MapperScan(basePackages = "com.allstarlink.dashboard.module", annotationClass = Mapper.class)
 public class MybatisConfiguration {
 
     /**
