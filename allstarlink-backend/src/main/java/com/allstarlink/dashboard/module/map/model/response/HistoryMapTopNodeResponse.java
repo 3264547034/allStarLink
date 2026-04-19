@@ -10,6 +10,8 @@ public class HistoryMapTopNodeResponse {
 
     private String nodeId;
 
+    private String bmDeviceType;
+
     private String callsign;
 
     private String name;

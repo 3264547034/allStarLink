@@ -1,5 +1,8 @@
 package com.allstarlink.dashboard.module.maptile.service.impl;
 
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
+import com.allstarlink.dashboard.module.map.support.MapSourceStrategy;
+import com.allstarlink.dashboard.module.map.support.MapSourceStrategyRegistry;
 import com.allstarlink.dashboard.module.maptile.model.dto.TileBuilderCommandDto;
 import com.allstarlink.dashboard.module.maptile.service.MapTileBuildService;
 import com.allstarlink.dashboard.module.maptile.service.MapTileGeoJsonExportService;
@@ -32,14 +35,7 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
 
     private final TilePathResolver tilePathResolver;
 
-    @Value("${map-tile.layer-name:allstarlink_points}")
-    private String layerName;
-
-    @Value("${map-tile.min-zoom:0}")
-    private Integer minZoom;
-
-    @Value("${map-tile.max-zoom:14}")
-    private Integer maxZoom;
+    private final MapSourceStrategyRegistry mapSourceStrategyRegistry;
 
     @Value("${map-tile.timeout-seconds:120}")
     private Integer timeoutSeconds;
@@ -47,24 +43,39 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
     @Override
     public void buildPreviousHourAllStarLinkTiles() {
         String batchNo = batchNoResolver.resolvePreviousHourBatchNo();
-        buildBatch(batchNo);
+        buildBatch(MapSourceEnum.ALLSTARLINK.getCode(), batchNo);
+    }
+
+    @Override
+    public void buildPreviousHourTiles(String source) {
+        String batchNo = batchNoResolver.resolvePreviousHourBatchNo();
+        buildBatch(source, batchNo);
     }
 
     @Override
     public void buildBatch(String batchNo) {
+        buildBatch(MapSourceEnum.ALLSTARLINK.getCode(), batchNo);
+    }
+
+    @Override
+    public void buildBatch(String source, String batchNo) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        MapSourceStrategy sourceStrategy = mapSourceStrategyRegistry.getRequiredStrategy(sourceEnum);
+
         // 1. 先导出点 GeoJSON 和拓扑缓存，保证点图层与关系数据使用同一个 batchNo。
         // 2. 再把 GeoJSON 和两类拓扑缓存同时同步到 Linux，避免最终产物只停留在本机。
         // 3. 最后触发 Linux 切片，让远端 tiles 与拓扑缓存一并完成更新。
-        Path geoJsonPath = mapTileGeoJsonExportService.exportGeoJson(batchNo);
-        mapTileTopologyCacheExportService.exportTopologyCache(batchNo);
-        Path edgesCachePath = tilePathResolver.resolveTopologyEdgesPath(batchNo);
-        Path adjacencyCachePath = tilePathResolver.resolveTopologyAdjacencyPath(batchNo);
-        tileBuilderCommandExecutor.uploadGeoJson(batchNo, geoJsonPath);
-        tileBuilderCommandExecutor.uploadTopologyCache(batchNo, "edges", edgesCachePath);
-        tileBuilderCommandExecutor.uploadTopologyCache(batchNo, "adjacency", adjacencyCachePath);
-        tileBuilderCommandExecutor.buildBatch(createCommand(batchNo, geoJsonPath));
+        Path geoJsonPath = mapTileGeoJsonExportService.exportGeoJson(source, batchNo);
+        mapTileTopologyCacheExportService.exportTopologyCache(source, batchNo);
+        Path edgesCachePath = tilePathResolver.resolveTopologyEdgesPath(sourceEnum, batchNo);
+        Path adjacencyCachePath = tilePathResolver.resolveTopologyAdjacencyPath(sourceEnum, batchNo);
+        tileBuilderCommandExecutor.uploadGeoJson(source, batchNo, geoJsonPath);
+        tileBuilderCommandExecutor.uploadTopologyCache(source, batchNo, "edges", edgesCachePath);
+        tileBuilderCommandExecutor.uploadTopologyCache(source, batchNo, "adjacency", adjacencyCachePath);
+        tileBuilderCommandExecutor.buildBatch(createCommand(sourceEnum, sourceStrategy, batchNo, geoJsonPath));
 
-        log.info("地图切片与拓扑缓存任务执行完成，batchNo={}, geoJsonPath={}", batchNo, geoJsonPath);
+        log.info("地图切片与拓扑缓存任务执行完成，source={}, batchNo={}, geoJsonPath={}",
+                sourceEnum.getCode(), batchNo, geoJsonPath);
     }
 
     /**
@@ -74,14 +85,18 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
      * @param geoJsonPath 本机导出的 GeoJSON 路径
      * @return 远端切片命令参数
      */
-    private TileBuilderCommandDto createCommand(String batchNo, Path geoJsonPath) {
+    private TileBuilderCommandDto createCommand(MapSourceEnum source,
+                                                MapSourceStrategy sourceStrategy,
+                                                String batchNo,
+                                                Path geoJsonPath) {
         TileBuilderCommandDto commandDto = new TileBuilderCommandDto();
+        commandDto.setSource(source.getCode());
         commandDto.setBatchNo(batchNo);
         commandDto.setInputPath(geoJsonPath);
-        commandDto.setOutputDir(tilePathResolver.resolveTileDirectory());
-        commandDto.setLayerName(layerName);
-        commandDto.setMinZoom(minZoom);
-        commandDto.setMaxZoom(maxZoom);
+        commandDto.setOutputDir(tilePathResolver.resolveTileDirectory(source));
+        commandDto.setLayerName(sourceStrategy.getLayerName());
+        commandDto.setMinZoom(sourceStrategy.getMinZoom());
+        commandDto.setMaxZoom(sourceStrategy.getMaxZoom());
         commandDto.setTimeoutSeconds(timeoutSeconds);
         return commandDto;
     }

@@ -10,5 +10,5 @@ public interface MapTileTopologyCacheExportService {
      *
      * @param batchNo 小时级批次号
      */
-    void exportTopologyCache(String batchNo);
+    void exportTopologyCache(String source, String batchNo);
 }

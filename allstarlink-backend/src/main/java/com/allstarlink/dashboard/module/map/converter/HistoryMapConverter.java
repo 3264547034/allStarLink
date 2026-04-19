@@ -39,6 +39,7 @@ public class HistoryMapConverter {
     public HistoryMapNodeResponse toNodeResponse(HistoryMapGraphNodeDO dataObject) {
         HistoryMapNodeResponse response = new HistoryMapNodeResponse();
         response.setNodeId(dataObject.getNodeId());
+        response.setBmDeviceType(dataObject.getBmDeviceType());
         response.setCallsign(dataObject.getCallsign());
         response.setLocation(dataObject.getLocation());
         response.setCountry(dataObject.getCountry());

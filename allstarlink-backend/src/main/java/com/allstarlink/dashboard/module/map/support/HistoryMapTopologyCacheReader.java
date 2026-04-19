@@ -2,6 +2,7 @@ package com.allstarlink.dashboard.module.map.support;
 
 import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
 import com.allstarlink.dashboard.framework.exception.BusinessException;
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyCacheDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyItemDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyEdgesCacheDto;
@@ -31,8 +32,8 @@ public class HistoryMapTopologyCacheReader {
      * @param batchNo 小时级批次号
      * @return 全量边缓存
      */
-    public MapTileTopologyEdgesCacheDto readEdgesCache(String batchNo) {
-        return readCache(tilePathResolver.resolveTopologyEdgesPath(batchNo), MapTileTopologyEdgesCacheDto.class);
+    public MapTileTopologyEdgesCacheDto readEdgesCache(MapSourceEnum source, String batchNo) {
+        return readCache(tilePathResolver.resolveTopologyEdgesPath(source, batchNo), MapTileTopologyEdgesCacheDto.class);
     }
 
     /**
@@ -41,8 +42,8 @@ public class HistoryMapTopologyCacheReader {
      * @param batchNo 小时级批次号
      * @return 邻接索引缓存
      */
-    public MapTileTopologyAdjacencyCacheDto readAdjacencyCache(String batchNo) {
-        return readCache(tilePathResolver.resolveTopologyAdjacencyPath(batchNo), MapTileTopologyAdjacencyCacheDto.class);
+    public MapTileTopologyAdjacencyCacheDto readAdjacencyCache(MapSourceEnum source, String batchNo) {
+        return readCache(tilePathResolver.resolveTopologyAdjacencyPath(source, batchNo), MapTileTopologyAdjacencyCacheDto.class);
     }
 
     /**
@@ -52,8 +53,8 @@ public class HistoryMapTopologyCacheReader {
      * @param nodeId  节点 ID
      * @return 邻接索引项
      */
-    public MapTileTopologyAdjacencyItemDto readAdjacencyItem(String batchNo, String nodeId) {
-        MapTileTopologyAdjacencyCacheDto cacheDto = readAdjacencyCache(batchNo);
+    public MapTileTopologyAdjacencyItemDto readAdjacencyItem(MapSourceEnum source, String batchNo, String nodeId) {
+        MapTileTopologyAdjacencyCacheDto cacheDto = readAdjacencyCache(source, batchNo);
         MapTileTopologyAdjacencyItemDto itemDto = cacheDto.getNodes() == null ? null : cacheDto.getNodes().get(nodeId);
         if (itemDto == null) {
             throw new BusinessException(BaseErrorCode.NOT_FOUND, "指定节点在拓扑缓存中不存在");

@@ -17,7 +17,7 @@ public interface HistoryMapService {
      * @param date 日期字符串，格式 yyyy-MM-dd
      * @return 批次列表
      */
-    HistoryMapBatchListResponse listAllStarLinkBatches(String date);
+    HistoryMapBatchListResponse listBatches(String source, String date);
 
     /**
      * 查询某个批次的瓦片元信息。
@@ -25,7 +25,7 @@ public interface HistoryMapService {
      * @param batchNo 批次号
      * @return 瓦片元信息
      */
-    HistoryMapTileMetaResponse getAllStarLinkTileMeta(String batchNo);
+    HistoryMapTileMetaResponse getTileMeta(String source, String batchNo);
 
     /**
      * 查询节点一跳关系。
@@ -35,7 +35,15 @@ public interface HistoryMapService {
      * @param limit   返回上限
      * @return 一跳关系响应
      */
-    HistoryMapNodeEdgesResponse getAllStarLinkEdgesByNode(String batchNo, String nodeId, Integer limit);
+    HistoryMapNodeEdgesResponse getEdgesByNode(String source, String batchNo, String nodeId, Integer limit);
+
+    /**
+     * 查询指定批次的全量拓扑边。
+     *
+     * @param batchNo 批次号
+     * @return 全量拓扑边响应
+     */
+    HistoryMapViewportEdgesResponse getAllEdges(String source, String batchNo);
 
     /**
      * 查询指定批次连接数最高的节点列表。
@@ -44,7 +52,7 @@ public interface HistoryMapService {
      * @param limit   返回上限
      * @return 高连接节点列表
      */
-    HistoryMapTopNodeListResponse getAllStarLinkTopNodes(String batchNo, Integer limit);
+    HistoryMapTopNodeListResponse getTopConnectedNodes(String source, String batchNo, Integer limit);
 
     /**
      * 查询视口内的有限关系边。
@@ -58,11 +66,12 @@ public interface HistoryMapService {
      * @param limit   返回上限
      * @return 视口关系响应
      */
-    HistoryMapViewportEdgesResponse getAllStarLinkEdgesByViewport(String batchNo,
-                                                                  Double west,
-                                                                  Double south,
-                                                                  Double east,
-                                                                  Double north,
-                                                                  Integer zoom,
-                                                                  Integer limit);
+    HistoryMapViewportEdgesResponse getEdgesByViewport(String source,
+                                                       String batchNo,
+                                                       Double west,
+                                                       Double south,
+                                                       Double east,
+                                                       Double north,
+                                                       Integer zoom,
+                                                       Integer limit);
 }

@@ -2,6 +2,7 @@ package com.allstarlink.dashboard.module.map.dao.repository;
 
 import com.allstarlink.dashboard.module.map.dao.entity.HistoryMapGraphEdgeDO;
 import com.allstarlink.dashboard.module.map.dao.entity.HistoryMapGraphNodeDO;
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 
 import java.util.List;
 
@@ -18,7 +19,7 @@ public interface HistoryMapGraphRepository {
      * @param limit   返回上限
      * @return 一跳边列表
      */
-    List<HistoryMapGraphEdgeDO> listEdgesByNode(String batchNo, String nodeId, int limit);
+    List<HistoryMapGraphEdgeDO> listEdgesByNode(MapSourceEnum source, String batchNo, String nodeId, int limit);
 
     /**
      * 查询指定节点的一跳邻居节点。
@@ -28,7 +29,7 @@ public interface HistoryMapGraphRepository {
      * @param limit   返回上限
      * @return 节点列表
      */
-    List<HistoryMapGraphNodeDO> listNodesByNode(String batchNo, String nodeId, int limit);
+    List<HistoryMapGraphNodeDO> listNodesByNode(MapSourceEnum source, String batchNo, String nodeId, int limit);
 
     /**
      * 查询指定视口内的关系边。
@@ -41,7 +42,8 @@ public interface HistoryMapGraphRepository {
      * @param limit   返回上限
      * @return 视口边列表
      */
-    List<HistoryMapGraphEdgeDO> listEdgesByViewport(String batchNo,
+    List<HistoryMapGraphEdgeDO> listEdgesByViewport(MapSourceEnum source,
+                                                    String batchNo,
                                                     double west,
                                                     double south,
                                                     double east,
@@ -54,7 +56,7 @@ public interface HistoryMapGraphRepository {
      * @param batchNo 小时批次号
      * @return 全量边列表
      */
-    List<HistoryMapGraphEdgeDO> listAllEdgesByBatch(String batchNo);
+    List<HistoryMapGraphEdgeDO> listAllEdgesByBatch(MapSourceEnum source, String batchNo);
 
     /**
      * 查询指定批次的全量节点。
@@ -62,5 +64,5 @@ public interface HistoryMapGraphRepository {
      * @param batchNo 小时批次号
      * @return 全量节点列表
      */
-    List<HistoryMapGraphNodeDO> listAllNodesByBatch(String batchNo);
+    List<HistoryMapGraphNodeDO> listAllNodesByBatch(MapSourceEnum source, String batchNo);
 }

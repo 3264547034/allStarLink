@@ -3,6 +3,7 @@ package com.allstarlink.dashboard.module.maptile.service.impl;
 import com.allstarlink.dashboard.module.map.dao.entity.HistoryMapGraphEdgeDO;
 import com.allstarlink.dashboard.module.map.dao.entity.HistoryMapGraphNodeDO;
 import com.allstarlink.dashboard.module.map.dao.repository.HistoryMapGraphRepository;
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyCacheDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyItemDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyEdgeDto;
@@ -39,9 +40,12 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
     private final ObjectMapper objectMapper;
 
     @Override
-    public void exportTopologyCache(String batchNo) {
-        List<HistoryMapGraphNodeDO> nodeDataObjects = historyMapGraphRepository.listAllNodesByBatch(batchNo);
-        List<HistoryMapGraphEdgeDO> edgeDataObjects = historyMapGraphRepository.listAllEdgesByBatch(batchNo);
+    public void exportTopologyCache(String source, String batchNo) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        List<HistoryMapGraphNodeDO> nodeDataObjects = historyMapGraphRepository.listAllNodesByBatch(sourceEnum, batchNo);
+        List<HistoryMapGraphEdgeDO> edgeDataObjects = historyMapGraphRepository.listAllEdgesByBatch(sourceEnum, batchNo);
+        log.info("export topology cache start, source={}, batchNo={}, rawNodeCount={}, rawEdgeCount={}",
+                sourceEnum.getCode(), batchNo, nodeDataObjects.size(), edgeDataObjects.size());
         if (nodeDataObjects.isEmpty()) {
             throw new IllegalStateException("指定批次没有可用于导出的拓扑节点数据");
         }
@@ -51,8 +55,9 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
         // 3. 最后把两类缓存统一写入本机文件目录，避免前台查询阶段再高频访问 Neo4j。
         Map<String, MapTileTopologyNodeDto> nodeMap = buildNodeMap(nodeDataObjects);
         List<MapTileTopologyEdgeDto> edges = buildTopologyEdges(edgeDataObjects, nodeMap);
-        writeEdgesCache(batchNo, edges);
-        writeAdjacencyCache(batchNo, nodeMap, edges);
+        validateTopologyData(sourceEnum, batchNo, nodeDataObjects, edgeDataObjects, nodeMap, edges);
+        writeEdgesCache(sourceEnum, batchNo, edges);
+        writeAdjacencyCache(sourceEnum, batchNo, nodeMap, edges);
 
         log.info("拓扑缓存导出完成，batchNo={}, nodeCount={}, edgeCount={}", batchNo, nodeMap.size(), edges.size());
     }
@@ -66,6 +71,7 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
 
             MapTileTopologyNodeDto nodeDto = new MapTileTopologyNodeDto();
             nodeDto.setNodeId(item.getNodeId());
+            nodeDto.setBmDeviceType(item.getBmDeviceType());
             nodeDto.setCallsign(item.getCallsign());
             nodeDto.setLocation(item.getLocation());
             nodeDto.setCountry(item.getCountry());
@@ -107,16 +113,75 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
         return edgeDtos;
     }
 
-    private void writeEdgesCache(String batchNo, List<MapTileTopologyEdgeDto> edges) {
+    private void validateTopologyData(MapSourceEnum source,
+                                      String batchNo,
+                                      List<HistoryMapGraphNodeDO> nodeDataObjects,
+                                      List<HistoryMapGraphEdgeDO> edgeDataObjects,
+                                      Map<String, MapTileTopologyNodeDto> nodeMap,
+                                      List<MapTileTopologyEdgeDto> edges) {
+        if (nodeMap.isEmpty()) {
+            log.error("export topology cache aborted, source={}, batchNo={}, nodeMap is empty, sampleNodeIds={}",
+                    source.getCode(), batchNo, extractNodeIdSamples(nodeDataObjects));
+            throw new IllegalStateException("拓扑节点缓存为空，请检查 Neo4j 节点唯一标识映射");
+        }
+
+        if (!edgeDataObjects.isEmpty() && edges.isEmpty()) {
+            log.error("export topology cache aborted, source={}, batchNo={}, all edges filtered, sampleEdges={}, sampleNodeKeys={}",
+                    source.getCode(), batchNo, extractEdgeSamples(edgeDataObjects), extractNodeKeySamples(nodeMap));
+            throw new IllegalStateException("拓扑边缓存为空，请检查节点标识与边关系字段是否对齐");
+        }
+    }
+
+    private List<String> extractNodeIdSamples(List<HistoryMapGraphNodeDO> nodeDataObjects) {
+        List<String> samples = new ArrayList<String>();
+        for (HistoryMapGraphNodeDO item : nodeDataObjects) {
+            if (item == null) {
+                continue;
+            }
+            samples.add(item.getNodeId());
+            if (samples.size() >= 5) {
+                break;
+            }
+        }
+        return samples;
+    }
+
+    private List<String> extractNodeKeySamples(Map<String, MapTileTopologyNodeDto> nodeMap) {
+        List<String> samples = new ArrayList<String>();
+        for (String key : nodeMap.keySet()) {
+            samples.add(key);
+            if (samples.size() >= 5) {
+                break;
+            }
+        }
+        return samples;
+    }
+
+    private List<String> extractEdgeSamples(List<HistoryMapGraphEdgeDO> edgeDataObjects) {
+        List<String> samples = new ArrayList<String>();
+        for (HistoryMapGraphEdgeDO item : edgeDataObjects) {
+            if (item == null) {
+                continue;
+            }
+            samples.add(item.getSourceNodeId() + "->" + item.getTargetNodeId());
+            if (samples.size() >= 5) {
+                break;
+            }
+        }
+        return samples;
+    }
+
+    private void writeEdgesCache(MapSourceEnum source, String batchNo, List<MapTileTopologyEdgeDto> edges) {
         MapTileTopologyEdgesCacheDto cacheDto = new MapTileTopologyEdgesCacheDto();
-        cacheDto.setSource("ALLSTARLINK");
+        cacheDto.setSource(source.getDisplayName());
         cacheDto.setBatchNo(batchNo);
         cacheDto.setGeneratedAt(LocalDateTime.now().toString());
         cacheDto.setEdges(edges);
-        writeJson(tilePathResolver.resolveTopologyEdgesPath(batchNo), cacheDto);
+        writeJson(tilePathResolver.resolveTopologyEdgesPath(source, batchNo), cacheDto);
     }
 
-    private void writeAdjacencyCache(String batchNo,
+    private void writeAdjacencyCache(MapSourceEnum source,
+                                     String batchNo,
                                      Map<String, MapTileTopologyNodeDto> nodeMap,
                                      List<MapTileTopologyEdgeDto> edges) {
         Map<String, MapTileTopologyAdjacencyItemDto> adjacencyMap =
@@ -135,11 +200,11 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
         }
 
         MapTileTopologyAdjacencyCacheDto cacheDto = new MapTileTopologyAdjacencyCacheDto();
-        cacheDto.setSource("ALLSTARLINK");
+        cacheDto.setSource(source.getDisplayName());
         cacheDto.setBatchNo(batchNo);
         cacheDto.setGeneratedAt(LocalDateTime.now().toString());
         cacheDto.setNodes(adjacencyMap);
-        writeJson(tilePathResolver.resolveTopologyAdjacencyPath(batchNo), cacheDto);
+        writeJson(tilePathResolver.resolveTopologyAdjacencyPath(source, batchNo), cacheDto);
     }
 
     private void appendAdjacencyItem(Map<String, MapTileTopologyAdjacencyItemDto> adjacencyMap,
@@ -174,6 +239,7 @@ public class MapTileTopologyCacheExportServiceImpl implements MapTileTopologyCac
     private MapTileTopologyNodeDto copyNode(MapTileTopologyNodeDto source) {
         MapTileTopologyNodeDto nodeDto = new MapTileTopologyNodeDto();
         nodeDto.setNodeId(source.getNodeId());
+        nodeDto.setBmDeviceType(source.getBmDeviceType());
         nodeDto.setCallsign(source.getCallsign());
         nodeDto.setLocation(source.getLocation());
         nodeDto.setCountry(source.getCountry());

@@ -4,9 +4,24 @@
       <div class="card-header">
         <div>
           <span class="card-title">历史地图</span>
-          <p class="card-subtitle">首页直接查看 AllStarLink 小时级节点分布与局部连接关系</p>
+          <p class="card-subtitle">{{ currentSourceMeta.subtitle }}</p>
         </div>
-        <el-tag type="success">AllStarLink</el-tag>
+        <div class="header-actions">
+          <div class="source-switch" role="tablist" aria-label="地图数据源切换">
+            <div class="source-switch-thumb" :style="sourceThumbStyle"></div>
+            <button
+              v-for="item in sourceOptions"
+              :key="item.code"
+              type="button"
+              class="source-switch-option"
+              :class="{ 'is-active': currentSource === item.code }"
+              @click="handleSourceChange(item.code)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+          <el-tag :type="currentSourceMeta.tagType">{{ currentSourceMeta.label }}</el-tag>
+        </div>
       </div>
     </template>
 
@@ -39,25 +54,23 @@
           </el-select>
         </div>
 
-        <div class="toolbar-item switch-item">
-          <span class="label">视口关系</span>
-          <el-switch v-model="viewportEdgeEnabled" @change="handleViewportToggle" />
-        </div>
-
         <div class="toolbar-item search-item">
-          <span class="label">节点查找</span>
+          <span class="label">节点查询</span>
           <el-input
-            v-model="searchNodeId"
+            v-model.trim="searchNodeId"
             class="node-search-input"
             placeholder="输入 nodeId"
             clearable
             @keyup.enter="handleNodeSearch"
           />
-          <el-button :disabled="loadingBatch" @click="handleNodeSearch">查询拓扑</el-button>
         </div>
+
       </div>
 
       <div class="toolbar-side">
+        <el-button :loading="allTopologyLoading" @click="handleAllTopologyToggle">
+          {{ allTopologyEnabled ? '隐藏全节点拓扑' : '全节点拓扑' }}
+        </el-button>
         <el-button :loading="loadingBatch" @click="reloadCurrentBatch">刷新地图</el-button>
       </div>
     </div>
@@ -74,7 +87,7 @@
           <h3>当前批次</h3>
           <p>{{ currentBatchLabel }}</p>
           <p class="muted">
-            缩放级别小于 5 时仅显示节点；5 到 7 显示视口骨架边；8 级及以上显示视口详细边。
+            点击地图节点或下方列表中的“定位”后，可查看该节点当前批次的一跳拓扑关系。
           </p>
         </div>
 
@@ -98,7 +111,7 @@
               <strong>{{ selectedNode.connections ?? 0 }}</strong>
             </div>
             <div class="detail-row">
-              <span>一跳边数</span>
+              <span>渲染边数</span>
               <strong>{{ nodeEdgeCount }}</strong>
             </div>
           </template>
@@ -109,16 +122,48 @@
           <h3>状态提示</h3>
           <p class="muted">{{ statusMessage }}</p>
         </div>
+
+        <div class="panel-block">
+          <h3>颜色说明</h3>
+          <div v-if="currentSource === 'brandmeister'" class="legend-list">
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-device"></span>
+              <span>Device 节点</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-tg"></span>
+              <span>TG 节点</span>
+            </div>
+          </div>
+          <div v-else class="legend-list">
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-conn-0"></span>
+              <span>连接数 0 或空</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-conn-1"></span>
+              <span>连接数 1-2</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-conn-2"></span>
+              <span>连接数 3-5</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-dot legend-dot-conn-3"></span>
+              <span>连接数大于 5</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="topology-table-block">
-      <div class="table-header">
-        <div>
-          <h3>当前批次高连接节点</h3>
-          <p>展示当前批次连接数最高的前 20 个节点，可直接定位并查看其拓扑关系。</p>
+        <div class="table-header">
+          <div>
+          <h3>{{ topTableTitle }}</h3>
+          <p>{{ topTableDescription }}</p>
+          </div>
         </div>
-      </div>
 
       <el-table
         :data="topConnectedNodes"
@@ -148,63 +193,106 @@ import { LineLayer, ScatterplotLayer } from '@deck.gl/layers'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
-  getAllStarLinkEdgesByBbox,
-  getAllStarLinkEdgesByNode,
-  getAllStarLinkHistoryBatches,
-  getAllStarLinkTileMeta,
-  getAllStarLinkTopConnectedNodes,
-  triggerAllStarLinkBuildBatch
+  getAllEdges,
+  getEdgesByNode,
+  getHistoryBatches,
+  getTileMeta,
+  getTopConnectedNodes,
+  triggerBuildBatch
 } from '@/api/nodeApi'
 
 const DEFAULT_CENTER = [-118.114014, 33.733476]
 const DEFAULT_ZOOM = 5
 const TILE_SOURCE_ID = 'allstarlink-history-source'
 const TILE_LAYER_ID = 'allstarlink-history-points'
-const VIEWPORT_SUMMARY_ZOOM = 5
-const VIEWPORT_DETAIL_ZOOM = 8
-const VIEWPORT_SUMMARY_LIMIT = 200
-const VIEWPORT_DETAIL_LIMIT = 800
+const MARKER_ICON_IDS = {
+  conn0: 'history-marker-conn-0',
+  conn1: 'history-marker-conn-1',
+  conn2: 'history-marker-conn-2',
+  conn3: 'history-marker-conn-3',
+  device: 'history-marker-device',
+  tg: 'history-marker-tg',
+  muted: 'history-marker-muted'
+}
 const TOP_NODE_LIMIT = 20
 const BATCH_PAST_HOURS = 48
 const BATCH_FUTURE_HOURS = 6
+const SOURCE_OPTIONS = [
+  {
+    code: 'allstarlink',
+    label: 'AllStarLink',
+    tagType: 'success',
+    subtitle: '首页直接查看 AllStarLink 小时级节点分布与局部连接关系',
+    fallbackLayerName: 'allstarlink_points'
+  },
+  {
+    code: 'aredn',
+    label: 'AREDN',
+    tagType: 'warning',
+    subtitle: '首页直接查看 AREDN 小时级节点分布与局部连接关系',
+    fallbackLayerName: 'aredn_points'
+  },
+  {
+    code: 'brandmeister',
+    label: 'BrandMeister',
+    tagType: 'danger',
+    subtitle: '首页直接查看 BrandMeister 小时级 device 与 TG 节点分布及其连接关系',
+    fallbackLayerName: 'brandmeister_points'
+  }
+]
 
 const mapRef = ref(null)
+const currentSource = ref(SOURCE_OPTIONS[0].code)
 const availableBatchSet = ref(new Set())
 const selectedBatchNo = ref('')
 const currentTileMeta = ref(null)
 const loadingBatch = ref(false)
 const emptyMessage = ref('')
 const statusMessage = ref('正在准备历史地图。')
-const viewportEdgeEnabled = ref(false)
+const searchNodeId = ref('')
+const allTopologyEnabled = ref(false)
+const allTopologyLoading = ref(false)
+const allTopologyEdges = ref([])
 const selectedNode = ref(null)
 const selectedEdges = ref([])
 const selectedRelatedNodes = ref([])
-const viewportEdges = ref([])
 const topConnectedNodes = ref([])
 const topNodesLoading = ref(false)
-const searchNodeId = ref('')
 
 let mapInstance = null
 let deckOverlay = null
-let viewportRequestToken = 0
+const sourceOptions = SOURCE_OPTIONS
+
+const currentSourceMeta = computed(() => {
+  return sourceOptions.find((item) => item.code === currentSource.value) || sourceOptions[0]
+})
+
+const sourceThumbStyle = computed(() => {
+  const activeIndex = Math.max(sourceOptions.findIndex((item) => item.code === currentSource.value), 0)
+  return {
+    width: `calc(${100 / sourceOptions.length}% - 4px)`,
+    transform: `translateX(${activeIndex * 100}%)`
+  }
+})
 
 const batchOptions = computed(() => {
   const options = []
   const now = new Date()
   now.setMinutes(0, 0, 0)
+  const latestAllowedBatchTime = new Date(now.getTime() - 60 * 60 * 1000)
 
   for (let offset = BATCH_FUTURE_HOURS; offset >= -BATCH_PAST_HOURS; offset -= 1) {
     const itemDate = new Date(now.getTime() + offset * 60 * 60 * 1000)
     const batchNo = formatBatchNo(itemDate)
     const generated = availableBatchSet.value.has(batchNo)
-    const selectable = itemDate.getTime() <= now.getTime()
+    const selectable = itemDate.getTime() <= latestAllowedBatchTime.getTime()
     options.push({
       batchNo,
       label: formatBatchLabel(itemDate),
       generated,
       selectable,
-      statusText: generated ? '已生成' : '不可生成',
-      statusType: generated ? 'success' : 'info'
+      statusText: generated ? '已生成' : selectable ? '可生成' : '不可生成',
+      statusType: generated ? 'success' : selectable ? 'warning' : 'info'
     })
   }
 
@@ -220,13 +308,27 @@ const currentBatchLabel = computed(() => {
   return matched?.label || selectedBatchNo.value
 })
 
+const topTableTitle = computed(() => {
+  if (currentSource.value === 'brandmeister') {
+    return 'BrandMeister 当前批次 TG 连接数 Top 20'
+  }
+  return `${currentSourceMeta.value.label} 当前批次高连接节点`
+})
+
+const topTableDescription = computed(() => {
+  if (currentSource.value === 'brandmeister') {
+    return '展示当前批次连接数最高的前 20 个 TG 节点，可直接定位并查看其与 device 的拓扑关系。'
+  }
+  return '展示当前批次连接数最高的前 20 个节点，可直接定位并查看其拓扑关系。'
+})
+
 const latestSelectableBatchNo = computed(() => {
   const item = batchOptions.value.find((option) => option.selectable)
   return item?.batchNo || ''
 })
 
 const latestGeneratedBatchNo = computed(() => {
-  const item = batchOptions.value.find((option) => option.generated)
+  const item = batchOptions.value.find((option) => option.generated && option.selectable)
   return item?.batchNo || ''
 })
 
@@ -292,27 +394,79 @@ function buildBaseStyle() {
   }
 }
 
-function buildDefaultPointColor() {
-  return [
-    'match',
-    ['get', 'connectionLevel'],
-    3, '#ff6b35',
-    2, '#ffb703',
-    1, '#3a86ff',
-    '#2ec4b6'
-  ]
-}
-
-function buildDefaultPointRadius() {
+function buildDefaultPointSize() {
   return [
     'interpolate',
     ['linear'],
     ['zoom'],
-    2, 5,
-    4, 7,
-    6, 9,
-    10, 11,
-    14, 14
+    2, 0.26,
+    4, 0.32,
+    6, 0.4,
+    10, 0.48,
+    14, 0.56
+  ]
+}
+
+function createMarkerSvg(fillColor) {
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="88" viewBox="0 0 64 88">
+      <path fill="${fillColor}" d="M32 2C15.432 2 2 15.432 2 32c0 22.352 24.702 47.247 28.51 50.931a2.16 2.16 0 0 0 2.98 0C37.298 79.247 62 54.352 62 32 62 15.432 48.568 2 32 2z"/>
+      <circle cx="32" cy="32" r="12" fill="#ffffff"/>
+    </svg>
+  `.trim()
+}
+
+function loadMarkerImage(svgMarkup) {
+  return new Promise((resolve, reject) => {
+    const image = new Image(64, 88)
+    image.onload = () => resolve(image)
+    image.onerror = reject
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`
+  })
+}
+
+async function ensureMarkerImages() {
+  if (!mapInstance) {
+    return
+  }
+
+  const markerDefinitions = [
+    { id: MARKER_ICON_IDS.conn0, color: '#2ec4b6' },
+    { id: MARKER_ICON_IDS.conn1, color: '#3a86ff' },
+    { id: MARKER_ICON_IDS.conn2, color: '#ffb703' },
+    { id: MARKER_ICON_IDS.conn3, color: '#ff6b35' },
+    { id: MARKER_ICON_IDS.device, color: '#16a34a' },
+    { id: MARKER_ICON_IDS.tg, color: '#dc2626' },
+    { id: MARKER_ICON_IDS.muted, color: '#94a3b8' }
+  ]
+
+  for (const marker of markerDefinitions) {
+    if (mapInstance.hasImage(marker.id)) {
+      continue
+    }
+
+    const image = await loadMarkerImage(createMarkerSvg(marker.color))
+    mapInstance.addImage(marker.id, image, { pixelRatio: 2 })
+  }
+}
+
+function buildDefaultPointIconImage() {
+  if (currentSource.value === 'brandmeister') {
+    return [
+      'match',
+      ['get', 'bmDeviceType'],
+      'tg', MARKER_ICON_IDS.tg,
+      MARKER_ICON_IDS.device
+    ]
+  }
+
+  return [
+    'match',
+    ['get', 'connectionLevel'],
+    3, MARKER_ICON_IDS.conn3,
+    2, MARKER_ICON_IDS.conn2,
+    1, MARKER_ICON_IDS.conn1,
+    MARKER_ICON_IDS.conn0
   ]
 }
 
@@ -355,7 +509,7 @@ function buildFocusNodeLayer() {
 function buildViewportEdgeLayer() {
   return new LineLayer({
     id: 'viewport-edge-layer',
-    data: isFocusMode.value ? [] : viewportEdges.value,
+    data: allTopologyEdges.value,
     pickable: false,
     getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
     getTargetPosition: (item) => [item.targetLng, item.targetLat],
@@ -384,8 +538,20 @@ function buildFocusEdgeLayer() {
     pickable: false,
     getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
     getTargetPosition: (item) => [item.targetLng, item.targetLat],
-    getColor: () => [255, 107, 53, 220],
-    getWidth: (item) => ((item.edgeWeight || 0) >= 8 ? 4 : 3),
+    getColor: () => [58, 134, 255, 110],
+    getWidth: (item) => {
+      const weight = item.edgeWeight || 0
+      if (weight >= 40) {
+        return 4
+      }
+      if (weight >= 20) {
+        return 3
+      }
+      if (weight >= 10) {
+        return 2
+      }
+      return 1
+    },
     widthUnits: 'pixels'
   })
 }
@@ -416,35 +582,21 @@ function updatePointLayerAppearance() {
     const highlightedNodeIds = focusNodeIds.value
     const isFocusNodeExpression = ['in', ['to-string', ['get', 'nodeId']], ['literal', highlightedNodeIds]]
 
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-color', [
+    mapInstance.setLayoutProperty(TILE_LAYER_ID, 'icon-image', [
       'case',
       isFocusNodeExpression,
-      buildDefaultPointColor(),
-      '#94a3b8'
+      buildDefaultPointIconImage(),
+      MARKER_ICON_IDS.muted
     ])
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-opacity', [
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'icon-opacity', [
       'case',
       isFocusNodeExpression,
       0.95,
       0.18
     ])
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-width', [
-      'case',
-      isFocusNodeExpression,
-      1.5,
-      0
-    ])
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-color', [
-      'case',
-      isFocusNodeExpression,
-      '#ffffff',
-      '#94a3b8'
-    ])
   } else {
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-color', buildDefaultPointColor())
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-opacity', 0.95)
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-width', 1.5)
-    mapInstance.setPaintProperty(TILE_LAYER_ID, 'circle-stroke-color', '#ffffff')
+    mapInstance.setLayoutProperty(TILE_LAYER_ID, 'icon-image', buildDefaultPointIconImage())
+    mapInstance.setPaintProperty(TILE_LAYER_ID, 'icon-opacity', 0.95)
   }
 }
 
@@ -478,10 +630,42 @@ function normalizeEdges(edges) {
   })
 }
 
-function ensureTileSource(tileMeta) {
+function clearAllTopologyEdges() {
+  allTopologyEdges.value = []
+  updateDeckLayers()
+}
+
+async function loadAllTopologyEdges(batchNo) {
+  if (!batchNo) {
+    clearAllTopologyEdges()
+    return
+  }
+
+  allTopologyLoading.value = true
+
+  try {
+    // 1. 直接读取当前批次的全量拓扑边，避免再受视口限制影响。
+    // 2. 返回结果统一做坐标过滤，保证 deck 线图层只处理可绘制数据。
+    // 3. 加载完成后立即刷新叠加层，让用户看到整批次的全图连接关系。
+    const payload = await getAllEdges(currentSource.value, batchNo)
+    allTopologyEdges.value = normalizeEdges(payload?.edges)
+    updateDeckLayers()
+    statusMessage.value = `已加载 ${currentSourceMeta.value.label} 批次 ${currentBatchLabel.value} 的全节点拓扑，共 ${allTopologyEdges.value.length} 条边。`
+  } catch (error) {
+    allTopologyEnabled.value = false
+    clearAllTopologyEdges()
+    statusMessage.value = error?.message || '全节点拓扑加载失败。'
+  } finally {
+    allTopologyLoading.value = false
+  }
+}
+
+async function ensureTileSource(tileMeta) {
   if (!mapInstance || !tileMeta?.tileUrl) {
     return
   }
+
+  await ensureMarkerImages()
 
   const existingSource = mapInstance.getSource(TILE_SOURCE_ID)
   if (existingSource) {
@@ -500,15 +684,18 @@ function ensureTileSource(tileMeta) {
 
   mapInstance.addLayer({
     id: TILE_LAYER_ID,
-    type: 'circle',
+    type: 'symbol',
     source: TILE_SOURCE_ID,
-    'source-layer': tileMeta.layerName || 'allstarlink_points',
+    'source-layer': tileMeta.layerName || currentSourceMeta.value.fallbackLayerName,
+    layout: {
+      'icon-image': buildDefaultPointIconImage(),
+      'icon-size': buildDefaultPointSize(),
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'icon-anchor': 'bottom'
+    },
     paint: {
-      'circle-radius': buildDefaultPointRadius(),
-      'circle-color': buildDefaultPointColor(),
-      'circle-opacity': 0.95,
-      'circle-stroke-width': 1.5,
-      'circle-stroke-color': '#ffffff'
+      'icon-opacity': 0.95
     }
   })
 
@@ -530,16 +717,6 @@ function moveToDefaultView(tileMeta) {
   })
 }
 
-function resolveViewportLimit(zoom) {
-  if (zoom < VIEWPORT_SUMMARY_ZOOM) {
-    return 0
-  }
-  if (zoom < VIEWPORT_DETAIL_ZOOM) {
-    return VIEWPORT_SUMMARY_LIMIT
-  }
-  return VIEWPORT_DETAIL_LIMIT
-}
-
 async function loadTopConnectedNodes(batchNo) {
   if (!batchNo) {
     topConnectedNodes.value = []
@@ -552,66 +729,26 @@ async function loadTopConnectedNodes(batchNo) {
     // 1. 按当前批次读取后端已排序好的高连接节点列表。
     // 2. 表格始终跟随当前批次切换，确保展示口径与地图一致。
     // 3. 如果接口失败，只清空表格，不影响地图主链路。
-    const payload = await getAllStarLinkTopConnectedNodes(batchNo, TOP_NODE_LIMIT)
-    topConnectedNodes.value = Array.isArray(payload?.nodes) ? payload.nodes : []
+    const payload = await getTopConnectedNodes(currentSource.value, batchNo, TOP_NODE_LIMIT)
+    const nodes = Array.isArray(payload?.nodes) ? payload.nodes : []
+
+    // 1. BrandMeister 地图下方列表只展示 TG 节点，避免 device 和 tg 混排影响阅读。
+    // 2. 过滤后再按连接数降序截断到前 20，保证表格口径和产品要求一致。
+    // 3. 其他数据源仍沿用后端返回顺序，保持现有行为不变。
+    if (currentSource.value === 'brandmeister') {
+      topConnectedNodes.value = nodes
+        .filter((item) => item?.bmDeviceType === 'tg')
+        .sort((left, right) => (right?.connections ?? 0) - (left?.connections ?? 0))
+        .slice(0, TOP_NODE_LIMIT)
+      return
+    }
+
+    topConnectedNodes.value = nodes
   } catch (error) {
     topConnectedNodes.value = []
     throw error
   } finally {
     topNodesLoading.value = false
-  }
-}
-
-async function fetchViewportEdges() {
-  if (!mapInstance || !viewportEdgeEnabled.value || !selectedBatchNo.value || isFocusMode.value) {
-    viewportEdges.value = []
-    updateDeckLayers()
-    return
-  }
-
-  const bounds = mapInstance.getBounds()
-  const zoom = Math.floor(mapInstance.getZoom())
-  const resolvedLimit = resolveViewportLimit(zoom)
-
-  if (!bounds || resolvedLimit <= 0) {
-    viewportEdges.value = []
-    updateDeckLayers()
-    statusMessage.value = '当前缩放级别较低，仅显示节点分布。'
-    return
-  }
-
-  const requestToken = ++viewportRequestToken
-
-  try {
-    const payload = await getAllStarLinkEdgesByBbox({
-      batchNo: selectedBatchNo.value,
-      west: bounds.getWest(),
-      south: bounds.getSouth(),
-      east: bounds.getEast(),
-      north: bounds.getNorth(),
-      zoom,
-      limit: resolvedLimit
-    })
-
-    if (requestToken !== viewportRequestToken || isFocusMode.value) {
-      return
-    }
-
-    viewportEdges.value = normalizeEdges(payload?.edges)
-    updateDeckLayers()
-
-    if (zoom < VIEWPORT_DETAIL_ZOOM) {
-      statusMessage.value = `当前缩放级别为 ${zoom}，已加载 ${viewportEdges.value.length} 条视口骨架边。`
-    } else {
-      statusMessage.value = `当前缩放级别为 ${zoom}，已加载 ${viewportEdges.value.length} 条视口详细边。`
-    }
-  } catch (error) {
-    if (requestToken !== viewportRequestToken) {
-      return
-    }
-    viewportEdges.value = []
-    updateDeckLayers()
-    statusMessage.value = error?.message || '视口关系接口暂不可用，本次已跳过边图层渲染。'
   }
 }
 
@@ -622,16 +759,15 @@ async function loadNodeEdges(nodeId) {
 
   try {
     statusMessage.value = `正在加载节点 ${nodeId} 的一跳关系。`
-    const payload = await getAllStarLinkEdgesByNode(selectedBatchNo.value, nodeId, 200)
+    const payload = await getEdgesByNode(currentSource.value, selectedBatchNo.value, nodeId, 5000)
     const normalizedNodes = normalizeNodePayload(payload)
 
     // 1. 查询节点拓扑后，切换到聚焦态，只显示该节点及其一跳关系。
-    // 2. 同时清空普通视口边，避免普通浏览态和聚焦态的边叠加。
+    // 2. 再更新高亮图层，让地图只突出当前节点和其一跳邻居。
     // 3. 如果主节点有坐标，再把地图移动到该节点附近，便于观察局部拓扑。
     selectedNode.value = normalizedNodes.primaryNode
     selectedRelatedNodes.value = normalizedNodes.relatedNodes
     selectedEdges.value = normalizeEdges(payload?.edges)
-    viewportEdges.value = []
     updatePointLayerAppearance()
     updateDeckLayers()
 
@@ -655,17 +791,41 @@ async function loadNodeEdges(nodeId) {
 }
 
 async function handleNodeSearch() {
-  if (!searchNodeId.value || !searchNodeId.value.trim()) {
-    statusMessage.value = '请输入要查询的 nodeId。'
+  const nodeId = String(searchNodeId.value || '').trim()
+
+  // 1. 鍏堟牎楠屽綋鍓嶆槸鍚﹀凡閫夋嫨鏃堕棿鎵规锛岄伩鍏嶈姹傚彛寰勪笉鏄庣‘銆?
+  // 2. 鍐嶆牎楠?nodeId 杈撳叆鏄惁涓虹┖锛屼繚鎸佹墜鍔ㄦ煡璇㈠叆鍙ｇ殑浜や簰鏄庣‘銆?
+  // 3. 鏈€鍚庡鐢ㄥ凡鏈夌殑鑺傜偣鎷撴墤鍔犺浇閫昏緫锛岄伩鍏嶉噸澶嶅疄鐜般€?
+  if (!selectedBatchNo.value) {
+    statusMessage.value = '璇峰厛閫夋嫨涓€涓皬鏃舵壒娆°€?'
+    return
+  }
+  if (!nodeId) {
+    statusMessage.value = '璇疯緭鍏ラ渶瑕佹煡璇㈢殑鑺傜偣 ID銆?'
+    return
+  }
+
+  await loadNodeEdges(nodeId)
+}
+
+async function handleAllTopologyToggle() {
+  // 1. 再次点击时直接关闭全图拓扑叠加层，恢复仅看点位或节点聚焦的状态。
+  // 2. 首次开启前先校验当前批次，避免按钮在空批次上发起无效请求。
+  // 3. 开启后复用全量边接口加载整批次边缓存，并保持开关状态供后续批次切换复用。
+  if (allTopologyEnabled.value) {
+    allTopologyEnabled.value = false
+    clearAllTopologyEdges()
+    statusMessage.value = '已关闭全节点拓扑渲染。'
     return
   }
 
   if (!selectedBatchNo.value) {
-    statusMessage.value = '当前没有可查询的历史批次。'
+    statusMessage.value = '请先选择一个小时批次。'
     return
   }
 
-  await loadNodeEdges(searchNodeId.value.trim())
+  allTopologyEnabled.value = true
+  await loadAllTopologyEdges(selectedBatchNo.value)
 }
 
 async function handleLocateTopNode(row) {
@@ -673,7 +833,6 @@ async function handleLocateTopNode(row) {
     return
   }
 
-  searchNodeId.value = String(row.nodeId)
   await loadNodeEdges(String(row.nodeId))
 }
 
@@ -702,9 +861,6 @@ function bindMapEvents() {
     const nodeId = resolveClickedNodeId(event)
     if (!nodeId) {
       clearFocusLayers()
-      if (viewportEdgeEnabled.value) {
-        await fetchViewportEdges()
-      }
       statusMessage.value = '已退出节点聚焦，恢复普通地图浏览。'
       return
     }
@@ -715,18 +871,6 @@ function bindMapEvents() {
   mapInstance.on('mousemove', (event) => {
     const nodeId = resolveClickedNodeId(event)
     mapInstance.getCanvas().style.cursor = nodeId ? 'pointer' : ''
-  })
-
-  mapInstance.on('moveend', async () => {
-    if (viewportEdgeEnabled.value && !isFocusMode.value) {
-      await fetchViewportEdges()
-    }
-  })
-
-  mapInstance.on('zoomend', async () => {
-    if (viewportEdgeEnabled.value && !isFocusMode.value) {
-      await fetchViewportEdges()
-    }
   })
 }
 
@@ -775,7 +919,7 @@ async function loadAvailableBatchSet() {
 
   for (const date of dates) {
     try {
-      const payload = await getAllStarLinkHistoryBatches(date)
+      const payload = await getHistoryBatches(currentSource.value, date)
       const batches = Array.isArray(payload?.batches) ? payload.batches : []
       batches.forEach((item) => {
         if (item?.batchNo) {
@@ -791,7 +935,7 @@ async function loadAvailableBatchSet() {
 }
 
 async function loadTileMeta(batchNo) {
-  currentTileMeta.value = await getAllStarLinkTileMeta(batchNo)
+  currentTileMeta.value = await getTileMeta(currentSource.value, batchNo)
   return currentTileMeta.value
 }
 
@@ -818,24 +962,23 @@ async function renderBatch(batchNo) {
     try {
       await loadTopConnectedNodes(batchNo)
     } catch (error) {
-      statusMessage.value = `批次 ${batchNo} 尚未就绪，正在触发生成。`
-      await triggerAllStarLinkBuildBatch(batchNo)
+      statusMessage.value = `${currentSourceMeta.value.label} 批次 ${batchNo} 尚未就绪，正在触发生成。`
+      await triggerBuildBatch(currentSource.value, batchNo)
       await loadAvailableBatchSet()
       await loadTopConnectedNodes(batchNo)
     }
 
     const tileMeta = await loadTileMeta(batchNo)
     clearFocusLayers()
-    viewportEdges.value = []
-    ensureTileSource(tileMeta)
+    await ensureTileSource(tileMeta)
     moveToDefaultView(tileMeta)
-    statusMessage.value = `已切换到批次 ${currentBatchLabel.value}。`
-
-    if (viewportEdgeEnabled.value) {
-      await fetchViewportEdges()
+    if (allTopologyEnabled.value) {
+      await loadAllTopologyEdges(batchNo)
     } else {
-      updateDeckLayers()
+      clearAllTopologyEdges()
     }
+    statusMessage.value = `已切换到 ${currentSourceMeta.value.label} 批次 ${currentBatchLabel.value}。`
+    updateDeckLayers()
   } catch (error) {
     emptyMessage.value = error?.message || '当前批次渲染失败。'
     statusMessage.value = emptyMessage.value
@@ -848,27 +991,32 @@ async function handleBatchSelect(batchNo) {
   await renderBatch(batchNo)
 }
 
-async function handleViewportToggle() {
-  if (!viewportEdgeEnabled.value) {
-    viewportEdges.value = []
-    updateDeckLayers()
-    statusMessage.value = '已关闭视口关系图层。'
-    return
-  }
-
-  if (isFocusMode.value) {
-    statusMessage.value = '当前处于节点聚焦态，退出聚焦后会恢复视口关系。'
-    return
-  }
-
-  await fetchViewportEdges()
-}
-
 async function reloadCurrentBatch() {
   if (!selectedBatchNo.value) {
     statusMessage.value = '请先选择一个小时批次。'
     return
   }
+  await renderBatch(selectedBatchNo.value)
+}
+
+async function handleSourceChange(source) {
+  if (!source || source === currentSource.value) {
+    return
+  }
+
+  currentSource.value = source
+  availableBatchSet.value = new Set()
+  selectedBatchNo.value = ''
+  currentTileMeta.value = null
+  emptyMessage.value = ''
+  topConnectedNodes.value = []
+  allTopologyEdges.value = []
+  clearFocusLayers()
+  updateDeckLayers()
+  statusMessage.value = `正在切换到 ${currentSourceMeta.value.label} 地图数据源。`
+
+  await loadAvailableBatchSet()
+  selectedBatchNo.value = latestPreferredBatchNo.value
   await renderBatch(selectedBatchNo.value)
 }
 
@@ -903,6 +1051,56 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.source-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  min-width: 360px;
+  width: 420px;
+  padding: 4px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #dbeafe 0%, #e2e8f0 100%);
+  border: 1px solid #bfdbfe;
+  overflow: hidden;
+}
+
+.source-switch-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2563eb 0%, #0f172a 100%);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+  transition: transform 0.26s ease;
+}
+
+.source-switch-option {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding: 10px 18px;
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.source-switch-option.is-active {
+  color: #ffffff;
 }
 
 .card-title {
@@ -1056,6 +1254,59 @@ onBeforeUnmount(() => {
   color: #64748b;
 }
 
+.legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #475569;
+  font-size: 13px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  flex: 0 0 auto;
+}
+
+.legend-dot-device {
+  background-color: #16a34a !important;
+  border-color: #16a34a !important;
+}
+
+.legend-dot-tg {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+
+.legend-dot-conn-0 {
+  background-color: #2ec4b6 !important;
+  border-color: #2ec4b6 !important;
+}
+
+.legend-dot-conn-1 {
+  background-color: #3a86ff !important;
+  border-color: #3a86ff !important;
+}
+
+.legend-dot-conn-2 {
+  background-color: #ffb703 !important;
+  border-color: #ffb703 !important;
+}
+
+.legend-dot-conn-3 {
+  background-color: #ff6b35 !important;
+  border-color: #ff6b35 !important;
+}
+
 .topology-table-block {
   padding: 16px;
   border: 1px solid #e5e7eb;
@@ -1094,6 +1345,18 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  .card-header,
+  .header-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .source-switch {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .toolbar {
     flex-direction: column;
     align-items: stretch;

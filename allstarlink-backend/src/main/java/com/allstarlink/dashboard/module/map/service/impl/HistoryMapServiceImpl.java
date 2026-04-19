@@ -3,7 +3,7 @@ package com.allstarlink.dashboard.module.map.service.impl;
 import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
 import com.allstarlink.dashboard.framework.exception.BusinessException;
 import com.allstarlink.dashboard.module.map.converter.HistoryMapConverter;
-import com.allstarlink.dashboard.module.map.dao.mapper.HistoryMapBatchMapper;
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchItemResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapEdgeResponse;
@@ -15,13 +15,14 @@ import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeResp
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapViewportEdgesResponse;
 import com.allstarlink.dashboard.module.map.service.HistoryMapService;
 import com.allstarlink.dashboard.module.map.support.HistoryMapTopologyCacheReader;
+import com.allstarlink.dashboard.module.map.support.MapSourceStrategy;
+import com.allstarlink.dashboard.module.map.support.MapSourceStrategyRegistry;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyCacheDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyAdjacencyItemDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyEdgeDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyEdgesCacheDto;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyNodeDto;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -30,7 +31,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -56,78 +56,60 @@ public class HistoryMapServiceImpl implements HistoryMapService {
 
     private static final int DETAIL_EDGE_LIMIT = 800;
 
-    private final HistoryMapBatchMapper historyMapBatchMapper;
-
     private final HistoryMapConverter historyMapConverter;
 
     private final HistoryMapTopologyCacheReader historyMapTopologyCacheReader;
 
-    @Value("${map.history.allstarlink.tile-url-pattern:/tiles/allstarlink/{batchNo}/{z}/{x}/{y}.pbf}")
-    private String tileUrlPattern;
-
-    @Value("${map.history.allstarlink.layer-name:allstarlink_points}")
-    private String tileLayerName;
-
-    @Value("${map.history.allstarlink.min-zoom:0}")
-    private Integer minZoom;
-
-    @Value("${map.history.allstarlink.max-zoom:14}")
-    private Integer maxZoom;
-
-    @Value("${map.history.allstarlink.default-center-lng:0}")
-    private Double defaultCenterLng;
-
-    @Value("${map.history.allstarlink.default-center-lat:20}")
-    private Double defaultCenterLat;
-
-    @Value("${map.history.allstarlink.default-zoom:2}")
-    private Integer defaultZoom;
+    private final MapSourceStrategyRegistry mapSourceStrategyRegistry;
 
     @Override
-    public HistoryMapBatchListResponse listAllStarLinkBatches(String date) {
+    public HistoryMapBatchListResponse listBatches(String source, String date) {
+        MapSourceStrategy sourceStrategy = mapSourceStrategyRegistry.getRequiredStrategy(source);
         LocalDate targetDate = parseDate(date);
-        List<String> batchNos = historyMapBatchMapper.selectBatchNosByDateKey(targetDate.format(DATE_KEY_FORMATTER));
+        List<String> batchNos = sourceStrategy.listBatchNosByDateKey(targetDate.format(DATE_KEY_FORMATTER));
 
         List<HistoryMapBatchItemResponse> items = batchNos.stream()
                 .map(historyMapConverter::toBatchItem)
                 .collect(Collectors.toList());
 
         HistoryMapBatchListResponse response = new HistoryMapBatchListResponse();
-        response.setSource("ALLSTARLINK");
+        response.setSource(sourceStrategy.getSource().getDisplayName());
         response.setDate(targetDate.format(DATE_FORMATTER));
         response.setBatches(items);
         return response;
     }
 
     @Override
-    public HistoryMapTileMetaResponse getAllStarLinkTileMeta(String batchNo) {
+    public HistoryMapTileMetaResponse getTileMeta(String source, String batchNo) {
+        MapSourceStrategy sourceStrategy = mapSourceStrategyRegistry.getRequiredStrategy(source);
         validateBatchNo(batchNo);
 
         HistoryMapTileMetaResponse response = new HistoryMapTileMetaResponse();
         response.setBatchNo(batchNo);
         response.setTileSetVersion(batchNo);
-        response.setTileUrl(tileUrlPattern.replace("{batchNo}", batchNo));
-        response.setLayerName(tileLayerName);
-        response.setMinZoom(minZoom);
-        response.setMaxZoom(maxZoom);
+        response.setTileUrl(sourceStrategy.buildTileUrl(batchNo));
+        response.setLayerName(sourceStrategy.getLayerName());
+        response.setMinZoom(sourceStrategy.getMinZoom());
+        response.setMaxZoom(sourceStrategy.getMaxZoom());
 
         List<Double> center = new ArrayList<Double>(2);
-        center.add(defaultCenterLng);
-        center.add(defaultCenterLat);
+        center.add(sourceStrategy.getDefaultCenterLng());
+        center.add(sourceStrategy.getDefaultCenterLat());
         response.setDefaultCenter(center);
-        response.setDefaultZoom(defaultZoom);
+        response.setDefaultZoom(sourceStrategy.getDefaultZoom());
         return response;
     }
 
     @Override
-    public HistoryMapNodeEdgesResponse getAllStarLinkEdgesByNode(String batchNo, String nodeId, Integer limit) {
+    public HistoryMapNodeEdgesResponse getEdgesByNode(String source, String batchNo, String nodeId, Integer limit) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         validateBatchNo(batchNo);
         if (nodeId == null || nodeId.trim().isEmpty()) {
             throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "nodeId 不能为空");
         }
 
         int resolvedLimit = limit == null || limit <= 0 ? DEFAULT_NODE_LIMIT : limit;
-        MapTileTopologyAdjacencyItemDto itemDto = historyMapTopologyCacheReader.readAdjacencyItem(batchNo, nodeId);
+        MapTileTopologyAdjacencyItemDto itemDto = historyMapTopologyCacheReader.readAdjacencyItem(sourceEnum, batchNo, nodeId);
 
         // 1. 先从邻接索引缓存中直接取出该节点的一跳关系，不再实时查询 Neo4j。
         // 2. 再按 limit 截断邻居和边，保证前端点击聚焦时返回量可控。
@@ -159,11 +141,40 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     }
 
     @Override
-    public HistoryMapTopNodeListResponse getAllStarLinkTopNodes(String batchNo, Integer limit) {
+    public HistoryMapViewportEdgesResponse getAllEdges(String source, String batchNo) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        validateBatchNo(batchNo);
+
+        // 1. 直接读取当前批次的全量边缓存，避免全图拓扑按钮继续走视口裁剪链路。
+        // 2. 统一过滤缺失经纬度的边，保证前端收到的结果都可以直接绘制。
+        // 3. 该接口不做截断，明确返回当前批次缓存中的完整拓扑边集合。
+        MapTileTopologyEdgesCacheDto cacheDto = historyMapTopologyCacheReader.readEdgesCache(sourceEnum, batchNo);
+        List<MapTileTopologyEdgeDto> cachedEdges = cacheDto.getEdges() == null
+                ? Collections.<MapTileTopologyEdgeDto>emptyList()
+                : cacheDto.getEdges();
+
+        List<HistoryMapEdgeResponse> edgeResponses = cachedEdges.stream()
+                .filter(this::hasEdgeCoordinates)
+                .map(this::toEdgeResponse)
+                .collect(Collectors.toList());
+
+        HistoryMapViewportEdgesResponse response = new HistoryMapViewportEdgesResponse();
+        response.setBatchNo(batchNo);
+        response.setZoom(null);
+        response.setLimit(edgeResponses.size());
+        response.setTruncated(false);
+        response.setDegraded(false);
+        response.setEdges(edgeResponses);
+        return response;
+    }
+
+    @Override
+    public HistoryMapTopNodeListResponse getTopConnectedNodes(String source, String batchNo, Integer limit) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         validateBatchNo(batchNo);
 
         int resolvedLimit = limit == null || limit <= 0 ? 20 : Math.min(limit, 100);
-        MapTileTopologyAdjacencyCacheDto cacheDto = historyMapTopologyCacheReader.readAdjacencyCache(batchNo);
+        MapTileTopologyAdjacencyCacheDto cacheDto = historyMapTopologyCacheReader.readAdjacencyCache(sourceEnum, batchNo);
 
         // 1. 先读取当前批次的一跳邻接缓存，避免前台表格查询再回源 Neo4j。
         // 2. 再按节点连接数倒序排序，取出当前批次最活跃的前 N 个节点。
@@ -187,13 +198,15 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     }
 
     @Override
-    public HistoryMapViewportEdgesResponse getAllStarLinkEdgesByViewport(String batchNo,
-                                                                         Double west,
-                                                                         Double south,
-                                                                         Double east,
-                                                                         Double north,
-                                                                         Integer zoom,
-                                                                         Integer limit) {
+    public HistoryMapViewportEdgesResponse getEdgesByViewport(String source,
+                                                              String batchNo,
+                                                              Double west,
+                                                              Double south,
+                                                              Double east,
+                                                              Double north,
+                                                              Integer zoom,
+                                                              Integer limit) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         validateBatchNo(batchNo);
         validateBounds(west, south, east, north);
 
@@ -210,7 +223,7 @@ public class HistoryMapServiceImpl implements HistoryMapService {
             return emptyResponse;
         }
 
-        MapTileTopologyEdgesCacheDto cacheDto = historyMapTopologyCacheReader.readEdgesCache(batchNo);
+        MapTileTopologyEdgesCacheDto cacheDto = historyMapTopologyCacheReader.readEdgesCache(sourceEnum, batchNo);
         List<MapTileTopologyEdgeDto> viewportEdges = filterEdgesByViewport(cacheDto.getEdges(), west, south, east, north);
         List<HistoryMapEdgeResponse> rankedEdges = rankViewportEdges(viewportEdges, finalLimit);
 
@@ -248,6 +261,20 @@ public class HistoryMapServiceImpl implements HistoryMapService {
             }
         }
         return filtered;
+    }
+
+    /**
+     * 判断边是否具备完整坐标信息。
+     *
+     * @param item 拓扑边
+     * @return 是否可用于地图渲染
+     */
+    private boolean hasEdgeCoordinates(MapTileTopologyEdgeDto item) {
+        return item != null
+                && item.getSourceLng() != null
+                && item.getSourceLat() != null
+                && item.getTargetLng() != null
+                && item.getTargetLat() != null;
     }
 
     private List<HistoryMapEdgeResponse> rankViewportEdges(List<MapTileTopologyEdgeDto> viewportEdges, int finalLimit) {
@@ -300,6 +327,7 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     private HistoryMapNodeResponse toNodeResponse(MapTileTopologyNodeDto nodeDto, boolean primary) {
         HistoryMapNodeResponse response = new HistoryMapNodeResponse();
         response.setNodeId(nodeDto.getNodeId());
+        response.setBmDeviceType(nodeDto.getBmDeviceType());
         response.setCallsign(nodeDto.getCallsign());
         response.setLocation(nodeDto.getLocation());
         response.setCountry(nodeDto.getCountry());
@@ -332,6 +360,7 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         }
 
         response.setNodeId(nodeDto.getNodeId());
+        response.setBmDeviceType(nodeDto.getBmDeviceType());
         response.setCallsign(nodeDto.getCallsign());
         response.setName(nodeDto.getLocation());
         response.setCountry(nodeDto.getCountry());

@@ -8,7 +8,11 @@ import lombok.Data;
 @Data
 public class MapTilePointDto {
 
-    private Long nodeId;
+    private String source;
+
+    private String nodeId;
+
+    private String bmDeviceType;
 
     private String batchNo;
 

@@ -39,7 +39,7 @@ public class TileBuilderCommandExecutor {
      * @param batchNo     小时级批次号
      * @param geoJsonPath 本机导出的 GeoJSON 路径
      */
-    public void uploadGeoJson(String batchNo, Path geoJsonPath) {
+    public void uploadGeoJson(String source, String batchNo, Path geoJsonPath) {
         try {
             // 1. 先读取本机导出的 GeoJSON 文件字节，避免二次转码改变内容。
             // 2. 再按 application/octet-stream 方式上传到 Linux，批次号通过查询参数传递。
@@ -50,7 +50,7 @@ public class TileBuilderCommandExecutor {
             headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
 
             ResponseEntity<Map> response = restTemplate.postForEntity(
-                    triggerServiceUploadUrl + "?batchNo=" + batchNo,
+                    triggerServiceUploadUrl + "?source=" + source + "&batchNo=" + batchNo,
                     new HttpEntity<byte[]>(content, headers),
                     Map.class
             );
@@ -80,7 +80,7 @@ public class TileBuilderCommandExecutor {
      * @param cacheType  缓存类型，支持 edges / adjacency
      * @param cachePath  本机缓存文件路径
      */
-    public void uploadTopologyCache(String batchNo, String cacheType, Path cachePath) {
+    public void uploadTopologyCache(String source, String batchNo, String cacheType, Path cachePath) {
         try {
             byte[] content = Files.readAllBytes(cachePath);
 
@@ -88,7 +88,7 @@ public class TileBuilderCommandExecutor {
             headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
 
             ResponseEntity<Map> response = restTemplate.postForEntity(
-                    triggerServiceTopologyUploadUrl + "?batchNo=" + batchNo + "&type=" + cacheType,
+                    triggerServiceTopologyUploadUrl + "?source=" + source + "&batchNo=" + batchNo + "&type=" + cacheType,
                     new HttpEntity<byte[]>(content, headers),
                     Map.class
             );
@@ -122,6 +122,7 @@ public class TileBuilderCommandExecutor {
             // 2. 再调用 Linux 上的 Python 服务，由 Linux 本机负责执行 docker exec。
             // 3. 如果 Linux 返回失败结果，则把远端返回信息原样抛出，方便直接定位问题。
             Map<String, Object> requestBody = new LinkedHashMap<String, Object>();
+            requestBody.put("source", commandDto.getSource());
             requestBody.put("batchNo", commandDto.getBatchNo());
             requestBody.put("layerName", commandDto.getLayerName());
             requestBody.put("minZoom", commandDto.getMinZoom());

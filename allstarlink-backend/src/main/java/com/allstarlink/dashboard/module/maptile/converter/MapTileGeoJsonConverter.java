@@ -16,9 +16,10 @@ public class MapTileGeoJsonConverter {
 
     public Map<String, Object> toFeature(MapTilePointDto dto) {
         Map<String, Object> properties = new HashMap<>();
-        properties.put("source", "ALLSTARLINK");
+        properties.put("source", dto.getSource());
         properties.put("batchNo", dto.getBatchNo());
         properties.put("nodeId", dto.getNodeId());
+        properties.put("bmDeviceType", dto.getBmDeviceType());
         properties.put("callsign", dto.getCallsign());
         properties.put("connections", dto.getConnections());
         properties.put("country", dto.getCountry());

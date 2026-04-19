@@ -11,6 +11,8 @@ public class HistoryMapNodeResponse {
 
     private String nodeId;
 
+    private String bmDeviceType;
+
     private String callsign;
 
     private String location;

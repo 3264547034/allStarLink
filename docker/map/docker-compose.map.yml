@@ -7,9 +7,7 @@ services:
     ports:
       - "8088:8080"
     volumes:
-      # 1. 挂载历史点切片目录。
-      # 2. 目录下的 mbtiles 文件名建议保持 allstarlink_yyyyMMddHH.mbtiles。
-      - /opt/allstarlink/tiles/allstarlink:/data
+      - /opt/allstarlink/tiles:/data
     restart: unless-stopped
 
   tile-builder:
@@ -17,8 +15,6 @@ services:
     container_name: allstarlink-tile-builder
     working_dir: /workspace
     volumes:
-      # 1. data 目录用于放导出的 GeoJSON。
-      # 2. tiles 目录用于输出 mbtiles，供 tile-server 直接读取。
       - /opt/allstarlink/data:/workspace/data
-      - /opt/allstarlink/tiles/allstarlink:/workspace/tiles
+      - /opt/allstarlink/tiles:/workspace/tiles
     entrypoint: ["tail", "-f", "/dev/null"]

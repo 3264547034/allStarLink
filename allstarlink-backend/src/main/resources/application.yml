@@ -68,7 +68,8 @@ framework:
 
 map-tile:
   dev-base-dir:  D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
-  prod-base-dir: /opt/allstarlink/tiles/allstarlink
+  prod-base-dir: /opt/allstarlink/tiles
+  prod-root-dir: /opt/allstarlink/tiles
   tile-builder-executable: tile-builder
   trigger-service-upload-url: http://47.99.202.22:8090/upload-geojson
   trigger-service-url: http://47.99.202.22:8090/build-batch
@@ -87,3 +88,19 @@ map:
       default-center-lng: -118.114014
       default-center-lat: 33.733476
       default-zoom: 5
+    aredn:
+      tile-url-pattern: http://47.99.202.22:8088/data/aredn_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: aredn_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: -98.5795
+      default-center-lat: 39.8283
+      default-zoom: 4
+    brandmeister:
+      tile-url-pattern: http://47.99.202.22:8088/data/brandmeister_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: brandmeister_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: 0
+      default-center-lat: 20
+      default-zoom: 2

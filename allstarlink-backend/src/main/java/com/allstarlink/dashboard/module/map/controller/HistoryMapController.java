@@ -11,6 +11,7 @@ import com.allstarlink.dashboard.module.map.service.HistoryMapService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/v1/map/history/allstarlink")
+@RequestMapping("/v1/map/history/{source}")
 public class HistoryMapController {
 
     private final HistoryMapService historyMapService;
@@ -33,8 +34,9 @@ public class HistoryMapController {
      * @return 批次列表
      */
     @GetMapping("/batches")
-    public Result<HistoryMapBatchListResponse> batches(@RequestParam(value = "date", required = false) String date) {
-        return Results.success(historyMapService.listAllStarLinkBatches(date));
+    public Result<HistoryMapBatchListResponse> batches(@PathVariable("source") String source,
+                                                       @RequestParam(value = "date", required = false) String date) {
+        return Results.success(historyMapService.listBatches(source, date));
     }
 
     /**
@@ -44,8 +46,9 @@ public class HistoryMapController {
      * @return 瓦片元信息
      */
     @GetMapping("/tiles/meta")
-    public Result<HistoryMapTileMetaResponse> tileMeta(@RequestParam("batchNo") String batchNo) {
-        return Results.success(historyMapService.getAllStarLinkTileMeta(batchNo));
+    public Result<HistoryMapTileMetaResponse> tileMeta(@PathVariable("source") String source,
+                                                       @RequestParam("batchNo") String batchNo) {
+        return Results.success(historyMapService.getTileMeta(source, batchNo));
     }
 
     /**
@@ -57,10 +60,23 @@ public class HistoryMapController {
      * @return 一跳关系
      */
     @GetMapping("/edges/by-node")
-    public Result<HistoryMapNodeEdgesResponse> edgesByNode(@RequestParam("batchNo") String batchNo,
+    public Result<HistoryMapNodeEdgesResponse> edgesByNode(@PathVariable("source") String source,
+                                                           @RequestParam("batchNo") String batchNo,
                                                            @RequestParam("nodeId") String nodeId,
                                                            @RequestParam(value = "limit", required = false) Integer limit) {
-        return Results.success(historyMapService.getAllStarLinkEdgesByNode(batchNo, nodeId, limit));
+        return Results.success(historyMapService.getEdgesByNode(source, batchNo, nodeId, limit));
+    }
+
+    /**
+     * 查询指定批次的全量拓扑边。
+     *
+     * @param batchNo 小时批次号
+     * @return 全量拓扑边
+     */
+    @GetMapping("/edges/all")
+    public Result<HistoryMapViewportEdgesResponse> allEdges(@PathVariable("source") String source,
+                                                            @RequestParam("batchNo") String batchNo) {
+        return Results.success(historyMapService.getAllEdges(source, batchNo));
     }
 
     /**
@@ -71,9 +87,10 @@ public class HistoryMapController {
      * @return 高连接节点列表
      */
     @GetMapping("/nodes/top-connected")
-    public Result<HistoryMapTopNodeListResponse> topConnectedNodes(@RequestParam("batchNo") String batchNo,
+    public Result<HistoryMapTopNodeListResponse> topConnectedNodes(@PathVariable("source") String source,
+                                                                   @RequestParam("batchNo") String batchNo,
                                                                    @RequestParam(value = "limit", required = false) Integer limit) {
-        return Results.success(historyMapService.getAllStarLinkTopNodes(batchNo, limit));
+        return Results.success(historyMapService.getTopConnectedNodes(source, batchNo, limit));
     }
 
     /**
@@ -89,15 +106,17 @@ public class HistoryMapController {
      * @return 视口关系边
      */
     @GetMapping("/edges/by-bbox")
-    public Result<HistoryMapViewportEdgesResponse> edgesByBbox(@RequestParam("batchNo") String batchNo,
+    public Result<HistoryMapViewportEdgesResponse> edgesByBbox(@PathVariable("source") String source,
+                                                               @RequestParam("batchNo") String batchNo,
                                                                @RequestParam("west") Double west,
                                                                @RequestParam("south") Double south,
                                                                @RequestParam("east") Double east,
                                                                @RequestParam("north") Double north,
                                                                @RequestParam(value = "zoom", required = false) Integer zoom,
                                                                @RequestParam(value = "limit", required = false) Integer limit) {
-        return Results.success(historyMapService.getAllStarLinkEdgesByViewport(
-                batchNo, west, south, east, north, zoom, limit
+        return Results.success(historyMapService.getEdgesByViewport(
+                source, batchNo, west, south, east, north, zoom, limit
         ));
     }
+
 }

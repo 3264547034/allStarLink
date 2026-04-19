@@ -2,6 +2,7 @@ package com.allstarlink.dashboard.module.maptile.service.impl;
 
 import com.allstarlink.dashboard.module.map.dao.entity.HistoryMapGraphNodeDO;
 import com.allstarlink.dashboard.module.map.dao.repository.HistoryMapGraphRepository;
+import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import com.allstarlink.dashboard.module.maptile.converter.MapTileGeoJsonConverter;
 import com.allstarlink.dashboard.module.maptile.model.dto.MapTilePointDto;
 import com.allstarlink.dashboard.module.maptile.service.MapTileGeoJsonExportService;
@@ -31,21 +32,22 @@ public class MapTileGeoJsonExportServiceImpl implements MapTileGeoJsonExportServ
     private final TilePathResolver tilePathResolver;
 
     @Override
-    public List<MapTilePointDto> queryPoints(String batchNo) {
+    public List<MapTilePointDto> queryPoints(String source, String batchNo) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         // 1. 点数据改为直接从 Neo4j 读取，确保和拓扑缓存、关系边使用同一份图数据口径。
-        // 2. 查询时已经在图仓储里限制为 ALLSTARLINK 节点，避免混入 AREDN 节点。
+        // 2. 查询时已经在图仓储里按 source 限制 node_type，避免不同数据源节点混入。
         // 3. 最后统一映射为切片 DTO，保持 GeoJSON 转换器和切片链路不需要感知底层来源变化。
-        return historyMapGraphRepository.listAllNodesByBatch(batchNo).stream()
-                .map(item -> toPointDto(batchNo, item))
-                .filter(item -> item.getNodeId() != null
-                        && item.getLongitude() != null
+        return historyMapGraphRepository.listAllNodesByBatch(sourceEnum, batchNo).stream()
+                .map(item -> toPointDto(sourceEnum, batchNo, item))
+                .filter(item -> item.getLongitude() != null
                         && item.getLatitude() != null)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public Path exportGeoJson(String batchNo) {
-        List<MapTilePointDto> points = queryPoints(batchNo);
+    public Path exportGeoJson(String source, String batchNo) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        List<MapTilePointDto> points = queryPoints(source, batchNo);
         if (points.isEmpty()) {
             throw new IllegalStateException("指定批次没有可用于切片的历史点数据");
         }
@@ -55,14 +57,16 @@ public class MapTileGeoJsonExportServiceImpl implements MapTileGeoJsonExportServ
         List<Map<String, Object>> features = points.stream()
                 .map(mapTileGeoJsonConverter::toFeature)
                 .collect(Collectors.toList());
-        Path outputPath = tilePathResolver.resolveGeoJsonPath(batchNo);
+        Path outputPath = tilePathResolver.resolveGeoJsonPath(sourceEnum, batchNo);
         geoJsonWriter.writeFeatureCollection(outputPath, features);
         return outputPath;
     }
 
-    private MapTilePointDto toPointDto(String batchNo, HistoryMapGraphNodeDO nodeDataObject) {
+    private MapTilePointDto toPointDto(MapSourceEnum source, String batchNo, HistoryMapGraphNodeDO nodeDataObject) {
         MapTilePointDto pointDto = new MapTilePointDto();
-        pointDto.setNodeId(parseNodeId(nodeDataObject.getNodeId()));
+        pointDto.setSource(source.getDisplayName());
+        pointDto.setNodeId(nodeDataObject.getNodeId());
+        pointDto.setBmDeviceType(nodeDataObject.getBmDeviceType());
         pointDto.setBatchNo(batchNo);
         pointDto.setCallsign(nodeDataObject.getCallsign());
         pointDto.setLocation(nodeDataObject.getLocation());
@@ -71,16 +75,5 @@ public class MapTileGeoJsonExportServiceImpl implements MapTileGeoJsonExportServ
         pointDto.setLatitude(nodeDataObject.getLatitude());
         pointDto.setLongitude(nodeDataObject.getLongitude());
         return pointDto;
-    }
-
-    private Long parseNodeId(String nodeId) {
-        if (nodeId == null || nodeId.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            return Long.valueOf(nodeId);
-        } catch (NumberFormatException exception) {
-            return null;
-        }
     }
 }
