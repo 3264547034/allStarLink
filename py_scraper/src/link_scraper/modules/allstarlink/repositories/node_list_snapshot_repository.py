@@ -1,4 +1,4 @@
-"""`node_list_snapshot` 任务的数据访问实现。"""
+"""`node_list_snapshot` task repository."""
 
 import json
 import logging
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class NodeListSnapshotRepository:
-    """只维护 Redis 中的最新节点列表摘要。"""
+    """Persists node list snapshot summary and MySQL side effects."""
 
     BATCH_SIZE = 500
 
@@ -32,7 +32,7 @@ class NodeListSnapshotRepository:
         try:
             payload = json.loads(raw)
         except (TypeError, ValueError, json.JSONDecodeError):
-            logger.warning("node_list_snapshot: Redis 最新摘要解析失败")
+            logger.warning("node_list_snapshot: Redis latest summary decode failed")
             return None
 
         captured_at_raw = payload.get("captured_at")
@@ -70,6 +70,10 @@ class NodeListSnapshotRepository:
         return updated
 
     async def insert_online_list(self, items: list[NodeOnlineListItem]) -> None:
+        if not items:
+            return
+
+        current_batch_no = items[0].batch_no
         query = """
             INSERT INTO ods_asl_node_online_list
             (node_id, batch_no, callsign, frequency, tone, location, country,
@@ -95,31 +99,40 @@ class NodeListSnapshotRepository:
             }
             for item in items
         ]
-        await self._execute_many_in_batches(
-            query,
-            params_list,
-            log_prefix="node_list_snapshot: online_list 批量写入",
+
+        statements: list[tuple[str, dict | list[dict]]]= [
+            (
+                """
+                DELETE FROM ods_asl_node_online_list
+                WHERE batch_no = :batch_no
+                """,
+                {"batch_no": current_batch_no},
+            )
+        ]
+        for index in range(0, len(params_list), self.BATCH_SIZE):
+            statements.append((query, params_list[index:index + self.BATCH_SIZE]))
+
+        await self.mysql_manager.execute_transaction(statements)
+        logger.info(
+            "node_list_snapshot: online_list replaced for batch_no=%s total=%s",
+            current_batch_no,
+            len(params_list),
         )
 
     async def get_dim_nodes_geo_map(self, items: list[NodeOnlineListItem]) -> dict[int, dict]:
-        """批量查询 dim_nodes 中当前在线节点的地理字段。"""
+        """Bulk fetch current geo fields from dim_nodes."""
 
         if not items:
             return {}
 
-        # 1. 先抽取并去重当前在线节点 ID，避免重复查询。
         node_ids = sorted({int(item.node_id) for item in items})
         node_ids_sql = ",".join(str(node_id) for node_id in node_ids)
-
-        # 2. 只查询本轮在线节点对应的地理字段，避免扫全表。
         query = f"""
             SELECT node_id, latitude, longitude, country, continent, city
             FROM dim_nodes
             WHERE node_id IN ({node_ids_sql})
         """
         rows = await self.mysql_manager.execute_query(query) or []
-
-        # 3. 转成 node_id -> 字段字典，供 service 层做差异比较。
         result = {
             int(row["node_id"]): {
                 "latitude": row.get("latitude"),
@@ -131,7 +144,7 @@ class NodeListSnapshotRepository:
             for row in rows
         }
         logger.info(
-            "node_list_snapshot: dim_nodes_geo 当前值查询完成，在线节点数=%s，命中节点数=%s",
+            "node_list_snapshot: dim_nodes_geo queried online_nodes=%s matched=%s",
             len(node_ids),
             len(result),
         )
@@ -161,7 +174,7 @@ class NodeListSnapshotRepository:
         await self._execute_many_in_batches(
             query,
             params_list,
-            log_prefix="node_list_snapshot: dim_nodes_geo 批量更新",
+            log_prefix="node_list_snapshot: dim_nodes_geo batch update",
         )
 
     async def _execute_many_in_batches(
@@ -180,7 +193,7 @@ class NodeListSnapshotRepository:
             batch_no = index // self.BATCH_SIZE + 1
             await self.mysql_manager.execute_many(query, batch)
             logger.info(
-                "%s 第 %s/%s 批完成，batch_size=%s",
+                "%s batch=%s/%s size=%s",
                 log_prefix,
                 batch_no,
                 total_batches,
