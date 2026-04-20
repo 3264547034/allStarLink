@@ -42,6 +42,14 @@ class ArednOnlineSnapshotRepository:
         detail_records: list[ArednOnlineDetailRecord],
         dim_records: list[ArednDimDetailRecord],
     ) -> None:
+        current_batch_no = next(
+            (
+                record.batch_no
+                for record in detail_records
+                if record.validate()
+            ),
+            None,
+        )
         statements: list[tuple[str, dict]] = [
             (
                 """
@@ -56,6 +64,17 @@ class ArednOnlineSnapshotRepository:
                 },
             )
         ]
+
+        if current_batch_no is not None:
+            statements.append(
+                (
+                    """
+                    DELETE FROM ods_aredn_node_online_details
+                    WHERE batch_no = :batch_no
+                    """,
+                    {"batch_no": current_batch_no},
+                )
+            )
 
         statements.append(
             (

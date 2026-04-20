@@ -25,6 +25,9 @@ class NodeOnlineCountRepository:
             """
             INSERT INTO ods_asl_node_online_count (`count`, `timestamp`)
             VALUES (:count, :timestamp)
+            ON DUPLICATE KEY UPDATE
+             `count` = VALUES(`count`),
+             updateTime = CURRENT_TIMESTAMP
             """,
             {
                 "count": snapshot.count,
