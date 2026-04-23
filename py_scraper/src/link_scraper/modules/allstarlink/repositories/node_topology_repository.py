@@ -404,7 +404,7 @@ class NodeTopologyOdsRepository:
              :is_nnx, :total_keyups, :total_tx_time, :access_webtransceiver,
              :access_telephoneportal, :access_functionlist, :access_reverseautopatch,
              :seqno, :timeout, :apprptuptime, :total_execd_commands, :max_uptime,
-             :current_link_count, :linked_nodes, :links, :port, :batch_no, :connection_info)
+             :current_link_count, :linked_nodes, :links, :port, :batch_no)
             ON DUPLICATE KEY UPDATE
              node_type = VALUES(node_type),
              callsign = VALUES(callsign),
@@ -435,7 +435,6 @@ class NodeTopologyOdsRepository:
              linked_nodes = VALUES(linked_nodes),
              links = VALUES(links),
              port = VALUES(port),
-             connection_info = VALUES(connection_info),
              update_time = CURRENT_TIMESTAMP
             """,
             params,

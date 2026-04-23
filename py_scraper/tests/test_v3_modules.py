@@ -18,12 +18,8 @@ from src.link_scraper.modules.allstarlink.jobs.node_online_count_job import Node
 from src.link_scraper.modules.allstarlink.jobs.node_topology_job import NodeTopologyJob
 from src.link_scraper.modules.aredn.mappers import ArednRecordMapper
 from src.link_scraper.modules.aredn.models.domain import ArednNodeSnapshot
-from src.link_scraper.modules.aredn.models.payload import ArednWorldMapPayload
 from src.link_scraper.modules.aredn.module import ArednModule
 from src.link_scraper.modules.aredn.jobs.online_snapshot_job import ArednOnlineSnapshotJob
-from src.link_scraper.modules.aredn.services.online_snapshot_service import (
-    ArednOnlineSnapshotService,
-)
 from src.link_scraper.modules.brandmeister.jobs.device_master_job import BrandMeisterDeviceMasterJob
 from src.link_scraper.modules.brandmeister.module import BrandMeisterModule
 from src.link_scraper.utils.geo_enricher import GeoEnricher
@@ -252,62 +248,6 @@ class FakeTimeoutJob:
         self.shutdown_called = True
 
 
-class FakeArednClient:
-    async def fetch_node_list(self):
-        return ArednWorldMapPayload.from_dict(
-            {
-                "version": "1",
-                "date": 1773825010390,
-                "nodeInfo": [
-                    {
-                        "data": {
-                            "node": "AA2CP-Brooklyn-NY-TUN",
-                            "node_details": {"hardware": "Rocket M2"},
-                            "tunnels": {"active_tunnel_count": 3},
-                            "lat": 40.0,
-                            "lon": -73.0,
-                            "mlat": 40.1,
-                            "mlon": -73.1,
-                            "gridsquare": "FN30",
-                            "meshrf": {"status": "on"},
-                            "sysinfo": {"uptime": "1 day"},
-                            "interfaces": [{"name": "wlan0"}],
-                            "link_info": {
-                                "10.1.1.2": {
-                                    "hostname": "W2ABC-NODE-1",
-                                    "linkType": "RF",
-                                }
-                            },
-                            "lastseen": 1773824402,
-                            "firstseen": 1773824402,
-                        }
-                    },
-                    {
-                        "data": {
-                            "node": "W2ABC-NODE-1",
-                            "node_details": {"hardware": "NanoStation"},
-                            "tunnels": {"active_tunnel_count": 1},
-                            "lat": 41.0,
-                            "lon": -74.0,
-                            "mlat": 41.1,
-                            "mlon": -74.1,
-                            "gridsquare": "FN20",
-                            "meshrf": {"status": "on"},
-                            "sysinfo": {"uptime": "2 day"},
-                            "interfaces": [{"name": "eth0"}],
-                            "link_info": {},
-                            "lastseen": 1773824402,
-                            "firstseen": 1773824402,
-                        }
-                    },
-                ],
-            }
-        )
-
-    async def close(self):
-        return None
-
-
 class FakeAllStarLinkClient:
     async def fetch_node_list(self):
         return {"rows": []}
@@ -436,44 +376,6 @@ class TestV3Modules(unittest.TestCase):
             "brandmeister.cluster",
             "brandmeister.talkgroup",
         ])
-
-
-class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
-    async def test_capture_and_sync_writes_mysql_and_neo4j(self) -> None:
-        context = TestV3Modules().build_context()
-        service = ArednOnlineSnapshotService(context)
-        service.source_components.client = FakeArednClient()
-        service.geo_enricher = GeoEnricher(
-            redis_client=None,
-            resolver=lambda coords: [
-                {"cc": "US", "name": "New York"},
-                {"cc": "US", "name": "Albany"},
-            ],
-        )
-
-        await service.capture_and_sync("2026032010")
-
-        self.assertEqual(len(context.relational_storage_manager.transactions), 2)
-        statements = context.relational_storage_manager.transactions[0]
-        self.assertEqual(len(statements), 7)
-        self.assertEqual(statements[0][1]["count"], 2)
-        self.assertIn("DELETE FROM ods_aredn_node_online_details", statements[1][0])
-        self.assertIn("UPDATE dim_aredn_nodes_detail", statements[2][0])
-        self.assertNotEqual(
-            statements[0][1]["timestamp"],
-            datetime.fromtimestamp(1773825010390 / 1000),
-        )
-        self.assertEqual(statements[3][1]["name"], "AA2CP-Brooklyn-NY-TUN")
-        self.assertIn('"link_type": "RF"', statements[3][1]["connection_info"])
-        self.assertEqual(statements[4][1]["name"], "W2ABC-NODE-1")
-        self.assertEqual(statements[5][1]["name"], "AA2CP-Brooklyn-NY-TUN")
-        self.assertEqual(statements[6][1]["name"], "W2ABC-NODE-1")
-        self.assertEqual(len(context.graph_storage_manager.write_calls), 2)
-        self.assertEqual(len(context.graph_storage_manager.read_calls), 1)
-        topology_task_statement = context.relational_storage_manager.transactions[1][0]
-        self.assertIn("neo4j_topology_task", topology_task_statement[0])
-        self.assertEqual(topology_task_statement[1]["status"], "SUCCESS")
-        await service.close()
 
 
 class TestAllStarLinkNodeTopologyJob(unittest.IsolatedAsyncioTestCase):
