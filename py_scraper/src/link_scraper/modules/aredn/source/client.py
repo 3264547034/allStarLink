@@ -8,6 +8,7 @@ from typing import Optional
 import aiohttp
 
 from ....config.settings import ArednSourceConfig, NetworkRuntimeConfig
+from ....utils.proxy import resolve_proxy_url
 from ..models.payload import ArednWorldMapPayload
 
 logger = logging.getLogger(__name__)
@@ -42,16 +43,16 @@ class ArednClient:
             self.session = None
 
     async def _request_json_with_retries(self) -> Optional[dict | list]:
-        session = await self._get_session()
-
         for attempt in range(self.network_config.max_retries):
+            session = await self._get_session()
             try:
-                async with session.get(self.source_config.online_json_url) as response:
+                async with session.get(self.source_config.online_json_url, proxy=self._proxy_url()) as response:
                     if response.status == 429:
                         logger.warning(
                             "aredn.online_snapshot: 抓取 out.json 触发速率限制，等待 %s 秒后重试",
                             self.network_config.cooldown_429,
                         )
+                        await self._reset_session()
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
 
@@ -87,3 +88,11 @@ class ArednClient:
             timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
             self.session = aiohttp.ClientSession(timeout=timeout)
         return self.session
+
+    async def _reset_session(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    def _proxy_url(self) -> str | None:
+        return resolve_proxy_url(self.network_config)

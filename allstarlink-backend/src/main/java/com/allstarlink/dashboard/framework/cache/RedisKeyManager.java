@@ -8,7 +8,7 @@ import org.springframework.util.Assert;
 /**
  * Unified Redis key builder.
  *
- * <p>Keep StringRedisTemplate and Redisson on the same key naming rule.</p>
+ * <p>Keep Redis keys on the same naming rule across cache callers.</p>
  *
  * @author Codex
  */

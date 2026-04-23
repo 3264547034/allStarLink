@@ -100,11 +100,6 @@ class BrandMeisterDeviceMasterService:
             count_records = self._build_count_records(devices, batch_no, snapshot_time)
 
             await self.mysql_repository.persist_device_master_snapshot(devices, masters, count_records)
-            await self.graph_repository.upsert_masters(masters)
-            await self.graph_repository.upsert_devices(devices)
-            await self.graph_repository.sync_device_master_edges(
-                self.mapper.map_device_master_relations(devices)
-            )
             logger.info(
                 "BrandMeister 设备主站任务：处理完成，batch_no=%s，设备数=%s，主站数=%s",
                 batch_no,

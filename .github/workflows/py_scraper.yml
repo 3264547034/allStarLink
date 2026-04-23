@@ -187,4 +187,32 @@ jobs:
               --env-file "${DEPLOY_ENV_FILE}" \
               "${IMAGE}:${IMAGE_TAG}"
 
+            CURRENT_IMAGE_ID="$(docker inspect --format='{{.Image}}' "${CONTAINER_NAME}")"
+            CURRENT_REPO_DIGEST="$(docker image inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${IMAGE_TAG}" 2>/dev/null || true)"
+
+            docker images "${IMAGE}" --format '{{.Repository}}:{{.Tag}} {{.ID}}' | while read -r REF ID; do
+              if [ -z "${REF}" ] || [ -z "${ID}" ]; then
+                continue
+              fi
+
+              if [ "${REF}" = "${IMAGE}:<none>" ] || [ "${REF}" = "<none>:<none>" ]; then
+                continue
+              fi
+
+              if [ "${REF}" = "${IMAGE}:current" ] || [ "${REF}" = "${IMAGE}:${IMAGE_TAG}" ]; then
+                continue
+              fi
+
+              if [ "${ID}" = "${CURRENT_IMAGE_ID}" ]; then
+                continue
+              fi
+
+              echo "Remove old image ref: ${REF}"
+              docker rmi "${REF}" || true
+            done
+
+            if [ -n "${CURRENT_REPO_DIGEST}" ]; then
+              echo "Keep current repo digest: ${CURRENT_REPO_DIGEST}"
+            fi
+
             docker image prune -f

@@ -132,18 +132,20 @@ CREATE TABLE `dim_bm_master` (
 -- allStarLink.dim_bm_talkgroup definition
 
 CREATE TABLE `dim_bm_talkgroup` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-  `batch_no` bigint(20) NOT NULL COMMENT '最近更新批次号',
-  `tg_id` bigint(20) NOT NULL COMMENT 'TalkGroup 房间号',
-  `name` varchar(200) DEFAULT NULL COMMENT 'TalkGroup 名称',
-  `connections` int(11) NOT NULL DEFAULT '0' COMMENT '设备连接数量',
-  `country` varchar(16) DEFAULT NULL COMMENT '国家代码',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_dim_bm_talkgroup_tg_id` (`tg_id`),
-  KEY `idx_dim_bm_talkgroup_country` (`country`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='DIM层 BrandMeister 最新房间信息表';
+                                    `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+                                    `batch_no` bigint(20) NOT NULL COMMENT '最近更新批次号',
+                                    `tg_id` bigint(20) NOT NULL COMMENT 'TalkGroup 房间号',
+                                    `name` varchar(200) DEFAULT NULL COMMENT 'TalkGroup 名称',
+                                    `connections` int(11) NOT NULL DEFAULT '0' COMMENT '设备连接数量',
+                                    `country` varchar(16) DEFAULT NULL COMMENT '国家代码',
+                                    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
+                                    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
+                                    `lat` double DEFAULT NULL COMMENT '模拟经纬度（用于地图展示）',
+                                    `lon` double DEFAULT NULL COMMENT '模拟经纬度（用于地图展示）',
+                                    PRIMARY KEY (`id`),
+                                    UNIQUE KEY `uk_dim_bm_talkgroup_tg_id` (`tg_id`),
+                                    KEY `idx_dim_bm_talkgroup_country` (`country`)
+) ENGINE=InnoDB AUTO_INCREMENT=74475 DEFAULT CHARSET=utf8mb4 COMMENT='DIM层 BrandMeister 最新房间信息表';
 
 
 -- allStarLink.dim_nodes definition

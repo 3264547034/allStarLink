@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from datetime import datetime
 
 from ..models.domain import (
     BrandMeisterClusterSnapshot,
     BrandMeisterDeviceSnapshot,
     BrandMeisterMasterSnapshot,
+    BrandMeisterRelationSnapshot,
     BrandMeisterTalkgroupSnapshot,
 )
 
@@ -236,6 +238,7 @@ class BrandMeisterMySQLRepository:
     async def upsert_talkgroup_snapshots(
         self,
         talkgroups: list[BrandMeisterTalkgroupSnapshot],
+        relations: list[BrandMeisterRelationSnapshot] | None = None,
     ) -> None:
         if not talkgroups:
             return
@@ -245,14 +248,15 @@ class BrandMeisterMySQLRepository:
             statements,
             """
             INSERT INTO ods_bm_talkgroup_all_1h
-            (batch_no, snapshot_time, tg_id, name, connections, country)
+            (batch_no, snapshot_time, tg_id, name, connections, country, connection_info)
             VALUES
-            (:batch_no, :snapshot_time, :tg_id, :name, :connections, :country)
+            (:batch_no, :snapshot_time, :tg_id, :name, :connections, :country, :connection_info)
             ON DUPLICATE KEY UPDATE
              snapshot_time = VALUES(snapshot_time),
              name = VALUES(name),
              connections = VALUES(connections),
              country = VALUES(country),
+             connection_info = VALUES(connection_info),
              update_time = CURRENT_TIMESTAMP
             """,
             [self._talkgroup_params(talkgroup, include_snapshot=True) for talkgroup in talkgroups],
@@ -273,7 +277,41 @@ class BrandMeisterMySQLRepository:
             """,
             [self._talkgroup_params(talkgroup, include_snapshot=False) for talkgroup in talkgroups],
         )
+        if relations:
+            self._append_talkgroup_device_relation_statements(statements, relations)
         await self.mysql_manager.execute_transaction(statements)
+
+    async def upsert_talkgroup_device_relations(
+        self,
+        relations: list[BrandMeisterRelationSnapshot],
+    ) -> None:
+        if not relations:
+            return
+
+        statements: list[tuple[str, dict | list[dict]]] = []
+        self._append_talkgroup_device_relation_statements(statements, relations)
+        await self.mysql_manager.execute_transaction(statements)
+
+    def _append_talkgroup_device_relation_statements(
+        self,
+        statements: list[tuple[str, dict | list[dict]]],
+        relations: list[BrandMeisterRelationSnapshot],
+    ) -> None:
+        self._append_batched_statement(
+            statements,
+            """
+            INSERT INTO ods_bm_talkgroup_device_relation_all_1h
+            (batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source)
+            VALUES
+            (:batch_no, :snapshot_time, :tg_id, :device_id, :slot, :relation_type, :source)
+            ON DUPLICATE KEY UPDATE
+             snapshot_time = VALUES(snapshot_time),
+             relation_type = VALUES(relation_type),
+             source = VALUES(source),
+             update_time = CURRENT_TIMESTAMP
+            """,
+            [self._talkgroup_device_relation_params(relation) for relation in relations],
+        )
 
     @staticmethod
     def _device_params(device: BrandMeisterDeviceSnapshot, include_snapshot: bool) -> dict:
@@ -333,10 +371,196 @@ class BrandMeisterMySQLRepository:
             "name": talkgroup.name,
             "connections": talkgroup.connections,
             "country": talkgroup.country,
+            "connection_info": None,
         }
         if include_snapshot:
             params["snapshot_time"] = talkgroup.snapshot_time
         return params
+
+    @staticmethod
+    def _talkgroup_device_relation_params(relation: BrandMeisterRelationSnapshot) -> dict:
+        return {
+            "batch_no": relation.batch_no,
+            "snapshot_time": relation.start_time,
+            "tg_id": relation.tg_id,
+            "device_id": relation.device_id,
+            "slot": relation.slot if relation.slot is not None else -1,
+            "relation_type": relation.relation_type,
+            "source": relation.source,
+        }
+
+    async def load_device_snapshots(self, batch_no: str) -> list[BrandMeisterDeviceSnapshot]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware,
+                   terminal_type, country, city, agent, tx, rx, colorcode, status_code,
+                   status_text, master_id, lat, lon, website, pep, agl,
+                   priorityDescription, description, extra
+            FROM ods_bm_device_all_1h
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [
+            BrandMeisterDeviceSnapshot(
+                batch_no=str(row["batch_no"]),
+                snapshot_time=row["snapshot_time"],
+                node_id=int(row["node_id"]),
+                callsign=str(row.get("callsign") or ""),
+                device_type=int(row["device_type"]),
+                hardware=str(row.get("hardware") or ""),
+                firmware=str(row.get("firmware") or ""),
+                terminal_type=str(row.get("terminal_type") or ""),
+                country=str(row.get("country") or ""),
+                city=str(row.get("city") or ""),
+                agent=str(row.get("agent") or ""),
+                tx=BrandMeisterMySQLRepository._float_or_none(row.get("tx")),
+                rx=BrandMeisterMySQLRepository._float_or_none(row.get("rx")),
+                colorcode=BrandMeisterMySQLRepository._int_or_none(row.get("colorcode")),
+                status_code=BrandMeisterMySQLRepository._int_or_none(row.get("status_code")),
+                status_text=str(row.get("status_text") or ""),
+                master_id=BrandMeisterMySQLRepository._int_or_none(row.get("master_id")),
+                lat=BrandMeisterMySQLRepository._float_or_none(row.get("lat")),
+                lon=BrandMeisterMySQLRepository._float_or_none(row.get("lon")),
+                website=str(row.get("website") or ""),
+                pep=BrandMeisterMySQLRepository._int_or_none(row.get("pep")),
+                agl=BrandMeisterMySQLRepository._int_or_none(row.get("agl")),
+                priority_description=str(row.get("priorityDescription") or ""),
+                description=str(row.get("description") or ""),
+                extra=BrandMeisterMySQLRepository._load_json(row.get("extra"), {}),
+            )
+            for row in rows
+        ]
+
+    async def load_master_snapshots(self, batch_no: str) -> list[BrandMeisterMasterSnapshot]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT batch_no, snapshot_time, master_id, country, address, connections
+            FROM ods_bm_master_all_1h
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [
+            BrandMeisterMasterSnapshot(
+                batch_no=str(row["batch_no"]),
+                snapshot_time=row["snapshot_time"],
+                master_id=int(row["master_id"]),
+                country=str(row.get("country") or ""),
+                address=str(row.get("address") or ""),
+                connections=int(row.get("connections") or 0),
+            )
+            for row in rows
+        ]
+
+    async def load_cluster_snapshots(self, batch_no: str) -> list[BrandMeisterClusterSnapshot]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT batch_no, snapshot_time, cluster_id, name, master_id, country,
+                   talkgroup, repeatersOnly, connections
+            FROM ods_bm_cluster_all_1h
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [
+            BrandMeisterClusterSnapshot(
+                batch_no=str(row["batch_no"]),
+                snapshot_time=row["snapshot_time"],
+                cluster_id=int(row["cluster_id"]),
+                name=str(row.get("name") or ""),
+                master_id=BrandMeisterMySQLRepository._int_or_none(row.get("master_id")),
+                country=str(row.get("country") or ""),
+                talkgroup=BrandMeisterMySQLRepository._int_or_none(row.get("talkgroup")),
+                repeaters_only=int(row.get("repeatersOnly") or 0),
+                connections=int(row.get("connections") or 0),
+            )
+            for row in rows
+        ]
+
+    async def load_talkgroup_snapshots(self, batch_no: str) -> list[BrandMeisterTalkgroupSnapshot]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT batch_no, snapshot_time, tg_id, name, connections, country
+            FROM ods_bm_talkgroup_all_1h
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [
+            BrandMeisterTalkgroupSnapshot(
+                batch_no=str(row["batch_no"]),
+                snapshot_time=row["snapshot_time"],
+                tg_id=int(row["tg_id"]),
+                name=str(row.get("name") or ""),
+                connections=int(row.get("connections") or 0),
+                country=str(row.get("country") or ""),
+            )
+            for row in rows
+        ]
+
+    async def load_talkgroup_device_relations(self, batch_no: str) -> list[BrandMeisterRelationSnapshot]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source
+            FROM ods_bm_talkgroup_device_relation_all_1h
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [
+            BrandMeisterRelationSnapshot(
+                relation_type=str(row.get("relation_type") or "BM_DEVICE_ACTIVE_ON_TG"),
+                batch_no=str(row["batch_no"]),
+                start_time=(
+                    row["snapshot_time"].isoformat()
+                    if hasattr(row.get("snapshot_time"), "isoformat")
+                    else str(row.get("snapshot_time") or "")
+                ),
+                source=str(row.get("source") or "brandmeister"),
+                device_id=int(row["device_id"]),
+                tg_id=int(row["tg_id"]),
+                slot=(
+                    None
+                    if row.get("slot") in (None, -1, "-1")
+                    else int(row["slot"])
+                ),
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    def _load_json(value, default):
+        if value in (None, ""):
+            return default
+        if isinstance(value, (dict, list)):
+            return value
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return default
+
+    @staticmethod
+    def _int_or_none(value):
+        if value in (None, ""):
+            return None
+        if isinstance(value, Decimal):
+            return int(value)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _float_or_none(value):
+        if value in (None, ""):
+            return None
+        if isinstance(value, Decimal):
+            return float(value)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
 
     @classmethod
     def _append_batched_statement(

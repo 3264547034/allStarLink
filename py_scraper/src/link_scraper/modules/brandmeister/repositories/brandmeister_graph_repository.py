@@ -17,13 +17,17 @@ from ..utils import batch_no_to_datetime
 class BrandMeisterGraphRepository:
     """负责 BrandMeister Neo4j 节点和时态边写入。"""
 
+    NODE_BATCH_SIZE = 500
+    RELATION_BATCH_SIZE = 1000
+
     def __init__(self, graph_manager) -> None:
         self.graph_manager = graph_manager
 
     async def upsert_devices(self, devices: list[BrandMeisterDeviceSnapshot]) -> None:
         if not devices:
             return
-        await self.graph_manager.execute_write(
+        for batch in self._chunks(devices, self.NODE_BATCH_SIZE):
+            await self.graph_manager.execute_write(
             """
             UNWIND $nodes AS node
             MERGE (d:bm_device {device_type: node.device_type, node_id: node.node_id})
@@ -81,14 +85,15 @@ class BrandMeisterGraphRepository:
                     "create_time": device.snapshot_time.isoformat(),
                     "update_time": device.snapshot_time.isoformat(),
                 }
-                for device in devices
+                for device in batch
             ],
         )
 
     async def upsert_masters(self, masters: list[BrandMeisterMasterSnapshot]) -> None:
         if not masters:
             return
-        await self.graph_manager.execute_write(
+        for batch in self._chunks(masters, self.NODE_BATCH_SIZE):
+            await self.graph_manager.execute_write(
             """
             UNWIND $nodes AS node
             MERGE (m:bm_master {master_id: node.master_id})
@@ -109,14 +114,15 @@ class BrandMeisterGraphRepository:
                     "create_time": master.snapshot_time.isoformat(),
                     "update_time": master.snapshot_time.isoformat(),
                 }
-                for master in masters
+                for master in batch
             ],
         )
 
     async def upsert_clusters(self, clusters: list[BrandMeisterClusterSnapshot]) -> None:
         if not clusters:
             return
-        await self.graph_manager.execute_write(
+        for batch in self._chunks(clusters, self.NODE_BATCH_SIZE):
+            await self.graph_manager.execute_write(
             """
             UNWIND $nodes AS node
             MERGE (c:bm_cluster {cluster_id: node.cluster_id})
@@ -143,14 +149,15 @@ class BrandMeisterGraphRepository:
                     "create_time": cluster.snapshot_time.isoformat(),
                     "update_time": cluster.snapshot_time.isoformat(),
                 }
-                for cluster in clusters
+                for cluster in batch
             ],
         )
 
     async def upsert_talkgroups(self, talkgroups: list[BrandMeisterTalkgroupSnapshot]) -> None:
         if not talkgroups:
             return
-        await self.graph_manager.execute_write(
+        for batch in self._chunks(talkgroups, self.NODE_BATCH_SIZE):
+            await self.graph_manager.execute_write(
             """
             UNWIND $nodes AS node
             MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
@@ -171,7 +178,7 @@ class BrandMeisterGraphRepository:
                     "create_time": talkgroup.snapshot_time.isoformat(),
                     "update_time": talkgroup.snapshot_time.isoformat(),
                 }
-                for talkgroup in talkgroups
+                for talkgroup in batch
             ],
         )
 
@@ -188,7 +195,7 @@ class BrandMeisterGraphRepository:
     ) -> None:
         active_device_ids = [relation.device_id for relation in relations if relation.device_id is not None]
 
-        if relations:
+        for batch in self._chunks(relations, self.RELATION_BATCH_SIZE):
             await self.graph_manager.execute_write(
                 """
                 UNWIND $relations AS rel
@@ -214,7 +221,7 @@ class BrandMeisterGraphRepository:
                         existing.update_time = rel.start_time
                 )
                 """,
-                relations=[self._relation_params(relation) for relation in relations],
+                relations=[self._relation_params(relation) for relation in batch],
             )
 
         await self.graph_manager.execute_write(
@@ -233,6 +240,10 @@ class BrandMeisterGraphRepository:
 
     async def _sync_device_master_edges(self, relations: list[BrandMeisterRelationSnapshot]) -> None:
         if not relations:
+            return
+        if len(relations) > self.RELATION_BATCH_SIZE:
+            for batch in self._chunks(relations, self.RELATION_BATCH_SIZE):
+                await self._sync_device_master_edges(batch)
             return
 
         await self.graph_manager.execute_write(
@@ -287,6 +298,10 @@ class BrandMeisterGraphRepository:
 
     async def _sync_cluster_master_edges(self, relations: list[BrandMeisterRelationSnapshot]) -> None:
         if not relations:
+            return
+        if len(relations) > self.RELATION_BATCH_SIZE:
+            for batch in self._chunks(relations, self.RELATION_BATCH_SIZE):
+                await self._sync_cluster_master_edges(batch)
             return
 
         await self.graph_manager.execute_write(
@@ -353,3 +368,8 @@ class BrandMeisterGraphRepository:
     @staticmethod
     def _previous_hour_iso(batch_no: str) -> str:
         return (batch_no_to_datetime(batch_no) - timedelta(hours=1)).isoformat()
+
+    @staticmethod
+    def _chunks(items, batch_size: int):
+        for index in range(0, len(items), batch_size):
+            yield items[index:index + batch_size]

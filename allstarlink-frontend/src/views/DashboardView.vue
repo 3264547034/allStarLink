@@ -2,32 +2,31 @@
   <div class="dashboard">
     <div class="page-header">
       <h1>全球无线电节点洞察平台</h1>
-      <p class="header-description">
-        当前阶段先展示三类数据源的基础信息和总体规模，作为前端增量改造的第一步。
-      </p>
     </div>
 
     <div class="overview-cards">
       <el-row :gutter="20">
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="总节点数" :count="statsOverview.totalNodes || 0" icon="◎" color="#409EFF" />
+          <stats-card title="总节点数" :count="statsOverview.totalNodes || 0" icon="N" color="#409EFF" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="在线节点" :count="statsOverview.onlineNodes || 0" icon="●" color="#67C23A" />
+          <stats-card title="在线节点" :count="statsOverview.onlineNodes || 0" icon="O" color="#67C23A" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="可映射节点" :count="statsOverview.mappableNodes || 0" icon="⌖" color="#E6A23C" />
+          <stats-card title="可映射节点" :count="statsOverview.mappableNodes || 0" icon="M" color="#E6A23C" />
         </el-col>
         <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="数据源数量" :count="statsOverview.dataSourceCount || 0" icon="◈" color="#F56C6C" />
+          <stats-card title="数据源数量" :count="statsOverview.dataSourceCount || 0" icon="S" color="#F56C6C" />
         </el-col>
       </el-row>
     </div>
 
+    <home-history-map />
+
     <el-card shadow="hover" class="datasource-card">
       <template #header>
         <div class="card-header">
-          <span>三数据源基础信息</span>
+          <span>数据源概览</span>
           <el-button type="primary" link @click="loadDashboardData" :disabled="loading">
             刷新
           </el-button>
@@ -64,11 +63,8 @@
     <div class="entry-section">
       <el-card shadow="hover">
         <template #header>
-          <span>节点基础信息入口</span>
+          <span>节点查询入口</span>
         </template>
-        <p class="entry-text">
-          当前前端已优先接入三数据源节点基础查询能力。后续地图、统计趋势和画像能力将在接口稳定后逐步恢复。
-        </p>
         <router-link to="/nodes" class="entry-link">进入节点查询</router-link>
       </el-card>
     </div>
@@ -79,6 +75,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElButton, ElCard, ElCol, ElMessage, ElRow, ElTag } from 'element-plus'
 import StatsCard from '@/components/StatsCard.vue'
+import HomeHistoryMap from '@/components/home/HomeHistoryMap.vue'
 import { getDataSourceOverview, getStatsOverview } from '@/api/nodeApi'
 
 const loading = ref(false)
@@ -138,7 +135,7 @@ const formatDateTime = (dateStr) => {
 
   try {
     return new Date(dateStr).toLocaleString('zh-CN')
-  } catch {
+  } catch (error) {
     return dateStr
   }
 }
@@ -164,11 +161,6 @@ onMounted(() => {
   margin: 0 0 10px;
   font-size: 32px;
   color: var(--text-primary);
-}
-
-.header-description {
-  margin: 0;
-  color: #606266;
 }
 
 .overview-cards {
@@ -231,14 +223,8 @@ onMounted(() => {
   line-height: 1.5;
 }
 
-.entry-section .entry-text {
-  color: #606266;
-  line-height: 1.7;
-}
-
 .entry-link {
   display: inline-block;
-  margin-top: 12px;
   color: var(--primary-color);
   text-decoration: none;
   font-weight: 600;

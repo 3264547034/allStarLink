@@ -156,7 +156,25 @@ class OdsMapper:
             links=data.get("nodes"),
             port=port,
             batch_no=bundle.primary_node.batch_no,
+            connection_info=OdsMapper.map_connection_info(bundle),
         )
+
+    @staticmethod
+    def map_connection_info(bundle: CanonicalNodeBundle) -> dict:
+        return {
+            "source": "allstarlink",
+            "relation_type": "CONNECTED_TO",
+            "subject_id": str(bundle.primary_node.node_id),
+            "batch_no": bundle.primary_node.batch_no,
+            "relations": [
+                {
+                    "source_id": str(connection.source_id),
+                    "target_id": str(connection.target_id),
+                    "direction": connection.direction,
+                }
+                for connection in bundle.connections
+            ],
+        }
 
 
 __all__ = ["GraphMapper", "DimNodeMapper", "OdsMapper"]

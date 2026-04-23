@@ -94,6 +94,7 @@ class NodeTopologyWorker:
         ods_service,
         repositories: NodeTopologyRepositories,
         snapshot_repository=None,
+        graph_sync_service=None,
         worker_name: str = "worker-1",
         request_coordinator: NodeTopologyRequestCoordinator | None = None,
     ) -> None:
@@ -106,6 +107,7 @@ class NodeTopologyWorker:
         self.ods_service = ods_service
         self.repositories = repositories
         self.snapshot_repository = snapshot_repository
+        self.graph_sync_service = graph_sync_service
         self.worker_name = worker_name
         self.request_coordinator = request_coordinator
         self.current_batch_no: Optional[str] = None
@@ -212,6 +214,8 @@ class NodeTopologyWorker:
             return
 
         if summary.status == "running":
+            if self.graph_sync_service is not None:
+                await self.graph_sync_service.sync_batch(self.current_batch_no)
             await self.snapshot_repository.update_status(self.current_batch_no, "success")
             self._success_marked_batch_no = self.current_batch_no
             logger.info("node_topology: 当前批次已全部完成，摘要状态更新为 success batch_no=%s", self.current_batch_no)

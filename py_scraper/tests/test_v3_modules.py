@@ -565,7 +565,7 @@ class TestArednGraphLinkMapping(unittest.TestCase):
             meshrf={},
             sysinfo={},
             interfaces=[],
-            link_info={"10.1.1.1": {"hostname": "AA2CP-Brooklyn-NY-TUN.local.mesh", "linkType": "RF"}},
+            link_info={"10.1.1.1": {"hostname": "AA2CP-Brooklyn-NY-TUN.local.mesh", "linkType": "DtD"}},
             lastseen=1,
             firstseen=1,
             connections=1,
@@ -577,6 +577,7 @@ class TestArednGraphLinkMapping(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].src_unique_id, "AA2CP-Brooklyn-NY-TUN_2026032010")
         self.assertEqual(links[0].dst_unique_id, "W2ABC-NODE-1_2026032010")
+        self.assertEqual(links[0].link_type, "DtD")
 
 
 class TestBrandMeisterJobStartup(unittest.IsolatedAsyncioTestCase):

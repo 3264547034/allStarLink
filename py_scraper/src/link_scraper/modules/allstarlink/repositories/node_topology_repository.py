@@ -27,6 +27,9 @@ def _counter_value(summary, field: str) -> int:
 class NodeTopologyGraphRepository:
     """封装 `node_topology` 任务的图写入语义。"""
 
+    NODE_BATCH_SIZE = 500
+    RELATION_BATCH_SIZE = 1000
+
     def __init__(self, neo4j_manager: "GraphStorageManager") -> None:
         self.neo4j_manager = neo4j_manager
 
@@ -87,6 +90,56 @@ class NodeTopologyGraphRepository:
             unique_id=unique_id,
             properties=properties,
         )
+
+    async def upsert_nodes(self, nodes: List[GraphNodeRecord]) -> None:
+        valid_nodes = [node for node in nodes if node.validate()]
+        for batch in self._chunks(valid_nodes, self.NODE_BATCH_SIZE):
+            await self.neo4j_manager.execute_write(
+                """
+                UNWIND $nodes AS node
+                MERGE (n:Node {unique_id: node.unique_id})
+                ON CREATE SET n = node.properties
+                ON MATCH SET n = node.properties
+                """,
+                nodes=[
+                    {
+                        "unique_id": node.unique_id,
+                        "properties": node.to_properties(),
+                    }
+                    for node in batch
+                ],
+            )
+
+    async def upsert_topology_batch(self, connections: List[GraphConnectionRecord]) -> None:
+        valid_connections = [conn for conn in connections if conn.validate()]
+        current_time = datetime.now().isoformat()
+        for batch in self._chunks(valid_connections, self.RELATION_BATCH_SIZE):
+            await self.neo4j_manager.execute_write(
+                """
+                UNWIND $connections AS conn
+                MATCH (src:Node {unique_id: conn.src_unique_id})
+                MATCH (dst:Node {unique_id: conn.dst_unique_id})
+                MERGE (src)-[r:CONNECTED_TO]-(dst)
+                SET r.status = conn.status,
+                    r.direction = conn.direction,
+                    r.last_updated = $last_updated,
+                    r.active = conn.active,
+                    r.batch_no = conn.batch_no
+                """,
+                connections=[
+                    {
+                        "src_unique_id": conn.src_unique_id,
+                        "dst_unique_id": conn.dst_unique_id,
+                        "status": conn.status,
+                        "direction": conn.direction,
+                        "active": conn.active,
+                        "batch_no": conn.batch_no,
+                    }
+                    for conn in batch
+                ],
+                last_updated=current_time,
+            )
+
     async def upsert_topology(self, node_id: str, connections: List[GraphConnectionRecord]) -> None:
         valid_connections = [conn for conn in connections if conn.validate()]
         if not valid_connections:
@@ -222,6 +275,11 @@ class NodeTopologyGraphRepository:
         )
         return deleted
 
+    @staticmethod
+    def _chunks(items, batch_size: int):
+        for index in range(0, len(items), batch_size):
+            yield items[index:index + batch_size]
+
 
 class NodeTopologyDimNodeRepository:
     """封装 `node_topology` 任务的维表写入语义。"""
@@ -329,6 +387,7 @@ class NodeTopologyOdsRepository:
             "links": json.dumps(detail.links) if detail.links is not None else None,
             "port": detail.port,
             "batch_no": int(detail.batch_no) if detail.batch_no is not None else None,
+            "connection_info": json.dumps(detail.connection_info, ensure_ascii=True) if detail.connection_info else None,
         }
         await self.mysql_manager.execute_statement(
             """
@@ -338,7 +397,7 @@ class NodeTopologyOdsRepository:
              is_nnx, total_keyups, total_tx_time, access_webtransceiver,
              access_telephoneportal, access_functionlist, access_reverseautopatch,
              seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
-             current_link_count, linked_nodes, links, port, batch_no)
+             current_link_count, linked_nodes, links, port, batch_no, connection_info)
             VALUES
             (:node_id, :node_type, :callsign, :frequency, :tone, :affiliation, :site_name,
              :is_active, :last_seen, :latitude, :longitude, :app_version, :ip, :timezone_offset,
@@ -380,6 +439,71 @@ class NodeTopologyOdsRepository:
             """,
             params,
         )
+
+    async def load_batch_details(self, batch_no: str) -> list[OdsNodeDetailRecord]:
+        rows = await self.mysql_manager.execute_query(
+            """
+            SELECT node_id, node_type, callsign, frequency, tone, affiliation, site_name,
+                   is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
+                   is_nnx, total_keyups, total_tx_time, access_webtransceiver,
+                   access_telephoneportal, access_functionlist, access_reverseautopatch,
+                   seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
+                   current_link_count, linked_nodes, links, port, batch_no, connection_info
+            FROM ods_nodes_details
+            WHERE batch_no = :batch_no
+            """,
+            {"batch_no": batch_no},
+        ) or []
+        return [self._row_to_detail(row) for row in rows]
+
+    @staticmethod
+    def _row_to_detail(row) -> OdsNodeDetailRecord:
+        return OdsNodeDetailRecord(
+            node_id=int(row["node_id"]),
+            node_type=str(row.get("node_type") or "allstarlink").lower(),
+            callsign=row.get("callsign"),
+            frequency=row.get("frequency"),
+            tone=row.get("tone"),
+            affiliation=row.get("affiliation"),
+            site_name=row.get("site_name"),
+            is_active=bool(row.get("is_active")) if row.get("is_active") is not None else None,
+            last_seen=row.get("last_seen"),
+            latitude=row.get("latitude"),
+            longitude=row.get("longitude"),
+            app_version=row.get("app_version"),
+            ip=row.get("ip"),
+            timezone_offset=row.get("timezone_offset"),
+            is_nnx=bool(row.get("is_nnx")) if row.get("is_nnx") is not None else None,
+            total_keyups=row.get("total_keyups"),
+            total_tx_time=row.get("total_tx_time"),
+            access_webtransceiver=bool(row.get("access_webtransceiver")) if row.get("access_webtransceiver") is not None else None,
+            access_telephoneportal=bool(row.get("access_telephoneportal")) if row.get("access_telephoneportal") is not None else None,
+            access_functionlist=bool(row.get("access_functionlist")) if row.get("access_functionlist") is not None else None,
+            access_reverseautopatch=bool(row.get("access_reverseautopatch")) if row.get("access_reverseautopatch") is not None else None,
+            seqno=row.get("seqno"),
+            timeout=row.get("timeout"),
+            apprptuptime=row.get("apprptuptime"),
+            total_execd_commands=row.get("total_execd_commands"),
+            max_uptime=row.get("max_uptime"),
+            current_link_count=row.get("current_link_count"),
+            linked_nodes=NodeTopologyOdsRepository._load_json(row.get("linked_nodes"), []),
+            links=NodeTopologyOdsRepository._load_json(row.get("links"), None),
+            port=row.get("port"),
+            batch_no=str(row.get("batch_no") or ""),
+            connection_info=NodeTopologyOdsRepository._load_json(row.get("connection_info"), None),
+        )
+
+    @staticmethod
+    def _load_json(value, default):
+        if value in (None, ""):
+            return default
+        if isinstance(value, (dict, list)):
+            return value
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return default
+
 @dataclass
 class NodeTopologyRepositories:
     """聚合 `node_topology` 任务所需的全部 repository。"""

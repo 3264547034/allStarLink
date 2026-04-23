@@ -4,29 +4,47 @@ server:
     context-path: /api
 
 spring:
-  application:
-    name: allstarlink-backend
   datasource:
-    url: jdbc:mysql://47.99.202.22:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8
+    url: jdbc:mysql://47.99.202.22:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&autoReconnect=true&tcpKeepAlive=true
     driver-class-name: com.mysql.cj.jdbc.Driver
     username: root
     password: 0595
-  data:
-    redis:
-      host: 47.99.202.22
-      port: 6379
-      password: 0595
-      database: 0
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      validation-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 540000
+      keepalive-time: 120000
+
   redis:
     host: 47.99.202.22
     port: 6379
     password: 0595
     database: 0
+    timeout: 5000ms # 连接超时
+    lettuce:
+      pool:
+        max-active: 20
+        max-idle: 10
+        min-idle: 2
+        max-wait: -1ms
+      # 增加这一行，解决公网连接重置问题
+      shutdown-timeout: 100ms
+
   neo4j:
     uri: bolt://47.99.202.22:7687
+    connection-timeout: 15s
+    max-transaction-retry-time: 15s
     authentication:
       username: neo4j
       password: 0595
+    pool:
+      max-connection-pool-size: 20
+      connection-acquisition-timeout: 30s
+      max-connection-lifetime: 10m
+      idle-time-before-connection-test: 2m
   sql:
     init:
       mode: never
@@ -53,9 +71,40 @@ framework:
       prefix: "allstarlink:"
 
 map-tile:
-  base-dir: /opt/allstarlink/tiles/allstarlink
+  dev-base-dir: D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
+  prod-base-dir: /opt/allstarlink/tiles
+  prod-root-dir: /opt/allstarlink/tiles
   tile-builder-executable: tile-builder
+  trigger-service-upload-url: http://47.99.202.22:8090/upload-geojson
+  trigger-service-url: http://47.99.202.22:8090/build-batch
   layer-name: allstarlink_points
   min-zoom: 0
   max-zoom: 14
   timeout-seconds: 120
+
+map:
+  history:
+    allstarlink:
+      tile-url-pattern: http://47.99.202.22:8088/data/allstarlink_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: allstarlink_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: -118.114014
+      default-center-lat: 33.733476
+      default-zoom: 5
+    aredn:
+      tile-url-pattern: http://47.99.202.22:8088/data/aredn_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: aredn_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: -98.5795
+      default-center-lat: 39.8283
+      default-zoom: 4
+    brandmeister:
+      tile-url-pattern: http://47.99.202.22:8088/data/brandmeister_{batchNo}/{z}/{x}/{y}.pbf
+      layer-name: brandmeister_points
+      min-zoom: 0
+      max-zoom: 14
+      default-center-lng: 0
+      default-center-lat: 20
+      default-zoom: 2

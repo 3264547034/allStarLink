@@ -447,11 +447,12 @@ class BrandMeisterTalkgroupService:
                 # 2. 先写 MySQL 和 TalkGroup 节点，再同步每个 TalkGroup 的设备关系。
                 # 3. 统一输出耗时日志，便于定位消费停顿是否发生在落库阶段。
                 started_at = time.perf_counter()
-                await self.mysql_repository.upsert_talkgroup_snapshots(talkgroups)
-                await self.graph_repository.upsert_talkgroups(talkgroups)
-                for talkgroup, relations in relation_batches:
-                    await self.graph_repository.sync_talkgroup_edges(talkgroup, relations)
-
+                relations = [
+                    relation
+                    for _talkgroup, relations in relation_batches
+                    for relation in relations
+                ]
+                await self.mysql_repository.upsert_talkgroup_snapshots(talkgroups, relations)
                 elapsed_seconds = time.perf_counter() - started_at
                 logger.info(
                     "BrandMeister TalkGroup: 批量落库完成，batch_no=%s，talkgroup数=%s，耗时=%.2f秒",

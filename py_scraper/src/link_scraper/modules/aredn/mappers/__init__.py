@@ -44,6 +44,7 @@ class ArednRecordMapper:
             lastseen=node.lastseen,
             firstseen=node.firstseen,
             batch_no=int(node.batch_no),
+            connection_info=ArednRecordMapper.map_connection_info(node),
         )
 
     @staticmethod
@@ -157,10 +158,30 @@ class ArednRecordMapper:
                     update_time=now,
                 )
                 existing = pair_records.get(pair_key)
-                if existing and existing.link_type:
+                if existing:
+                    existing.link_type = record.link_type
                     continue
                 pair_records[pair_key] = record
         return list(pair_records.values())
+
+    @staticmethod
+    def map_connection_info(node: ArednNodeSnapshot) -> dict:
+        return {
+            "source": "aredn",
+            "relation_type": "CONNECTED_TO",
+            "subject_id": node.name,
+            "batch_no": node.batch_no,
+            "relations": [
+                {
+                    "source_id": node.name,
+                    "target_id": str(info.get("hostname", "") or ""),
+                    "direction": "",
+                    "link_type": str(info.get("linkType", "") or ""),
+                }
+                for info in (node.link_info or {}).values()
+                if str(info.get("hostname", "") or "")
+            ],
+        }
 
     @staticmethod
     def _normalize_node_name(name: str) -> str:

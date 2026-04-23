@@ -81,6 +81,18 @@ class NodeListSnapshotRepository:
             VALUES
             (:node_id, :batch_no, :callsign, :frequency, :tone, :location, :country,
              :site_name, :affiliation, :connections, :latitude, :longitude)
+            ON DUPLICATE KEY UPDATE
+             callsign = VALUES(callsign),
+             frequency = VALUES(frequency),
+             tone = VALUES(tone),
+             location = VALUES(location),
+             country = VALUES(country),
+             site_name = VALUES(site_name),
+             affiliation = VALUES(affiliation),
+             connections = VALUES(connections),
+             latitude = VALUES(latitude),
+             longitude = VALUES(longitude),
+             update_time = CURRENT_TIMESTAMP
         """
         params_list = [
             {

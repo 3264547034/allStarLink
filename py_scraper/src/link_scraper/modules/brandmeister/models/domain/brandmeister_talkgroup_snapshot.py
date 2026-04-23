@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 
 @dataclass
@@ -14,3 +15,4 @@ class BrandMeisterTalkgroupSnapshot:
     name: str = ""
     connections: int = 0
     country: str = ""
+    connection_info: dict[str, Any] | None = None

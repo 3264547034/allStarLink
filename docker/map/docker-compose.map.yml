@@ -1,0 +1,20 @@
+services:
+  tile-server:
+    build:
+      context: ../../
+      dockerfile: docker/map/tile-server/Dockerfile
+    container_name: allstarlink-tile-server
+    ports:
+      - "8088:8080"
+    volumes:
+      - /opt/allstarlink/tiles:/data
+    restart: unless-stopped
+
+  tile-builder:
+    image: docker.io/metacollin/tippecanoe:1.34.0
+    container_name: allstarlink-tile-builder
+    working_dir: /workspace
+    volumes:
+      - /opt/allstarlink/data:/workspace/data
+      - /opt/allstarlink/tiles:/workspace/tiles
+    entrypoint: ["tail", "-f", "/dev/null"]

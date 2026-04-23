@@ -116,10 +116,6 @@ class BrandMeisterClusterService:
             try:
                 logger.info("BrandMeister 集群任务：开始批量落库，batch_no=%s，集群数=%s", batch_no, len(clusters))
                 await self.mysql_repository.persist_cluster_snapshot(clusters)
-                await self.graph_repository.upsert_clusters(clusters)
-                await self.graph_repository.sync_cluster_master_edges(
-                    self.mapper.map_cluster_master_relations(clusters)
-                )
             except Exception as exc:
                 logger.error(
                     "BrandMeister 集群任务：批量落库失败，batch_no=%s，cluster_id样本=%s，错误原因=%s",

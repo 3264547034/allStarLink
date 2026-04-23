@@ -4,10 +4,12 @@ import asyncio
 import json
 import unittest
 from datetime import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 
 from src.link_scraper.modules.brandmeister.models.domain import BrandMeisterClusterSnapshot
 from src.link_scraper.modules.brandmeister.models.domain import BrandMeisterDeviceSnapshot
+from src.link_scraper.modules.brandmeister.models.domain import BrandMeisterRelationSnapshot
 from src.link_scraper.modules.brandmeister.repositories.brandmeister_graph_repository import (
     BrandMeisterGraphRepository,
 )
@@ -20,6 +22,9 @@ from src.link_scraper.modules.brandmeister.repositories.brandmeister_redis_repos
 from src.link_scraper.modules.brandmeister.services.cluster_service import BrandMeisterClusterService
 from src.link_scraper.modules.brandmeister.services.device_master_service import (
     BrandMeisterDeviceMasterService,
+)
+from src.link_scraper.modules.brandmeister.services.graph_sync_service import (
+    BrandMeisterGraphSyncService,
 )
 from src.link_scraper.modules.brandmeister.services.talkgroup_service import BrandMeisterTalkgroupService
 from src.link_scraper.modules.brandmeister.utils.country_resolver import (
@@ -92,9 +97,23 @@ class FakeRateLimiter:
 class FakeMySQLManager:
     def __init__(self) -> None:
         self.transactions = []
+        self.query_results = {}
 
     async def execute_transaction(self, statements):
         self.transactions.append(statements)
+
+    async def execute_statement(self, query, params=None):
+        self.transactions.append([(query, params)])
+
+    async def execute_query(self, query, params=None):
+        for table, rows in self.query_results.items():
+            if table in query:
+                batch_no = (params or {}).get("batch_no")
+                return [
+                    row for row in rows
+                    if batch_no is None or str(row.get("batch_no")) == str(batch_no)
+                ]
+        return []
 
 
 class FakeNeo4jManager:
@@ -189,9 +208,13 @@ class FakeClusterMySQLRepository:
 class FakeTalkgroupMySQLRepository:
     def __init__(self) -> None:
         self.batch_sizes = []
+        self.persisted_talkgroups = []
+        self.persisted_relations = []
 
-    async def upsert_talkgroup_snapshots(self, talkgroups):
+    async def upsert_talkgroup_snapshots(self, talkgroups, relations=None):
         self.batch_sizes.append(len(talkgroups))
+        self.persisted_talkgroups.extend(talkgroups)
+        self.persisted_relations.extend(relations or [])
 
 
 class SlowTalkgroupMySQLRepository(FakeTalkgroupMySQLRepository):
@@ -200,7 +223,7 @@ class SlowTalkgroupMySQLRepository(FakeTalkgroupMySQLRepository):
         self.started = asyncio.Event()
         self.allow_finish = asyncio.Event()
 
-    async def upsert_talkgroup_snapshots(self, talkgroups):
+    async def upsert_talkgroup_snapshots(self, talkgroups, relations=None):
         self.batch_sizes.append(len(talkgroups))
         self.started.set()
         await self.allow_finish.wait()
@@ -375,6 +398,36 @@ class TestBrandMeisterMySQLRepository(unittest.IsolatedAsyncioTestCase):
         statements = manager.transactions[0]
         self.assertEqual(len(statements), 4)
         self.assertEqual([len(params) for _query, params in statements], [2, 1, 2, 1])
+        self.assertIsNone(statements[0][1][0]["connection_info"])
+
+    async def test_talkgroup_relations_are_persisted_to_relation_ods(self) -> None:
+        manager = FakeMySQLManager()
+        repository = BrandMeisterMySQLRepository(manager)
+        talkgroup = SimpleNamespace(
+            batch_no="2026040310",
+            snapshot_time=datetime(2026, 4, 3, 10, 0, 0),
+            tg_id=91,
+            name="World Wide",
+            connections=1,
+            country="GLOBAL",
+        )
+        relations = [
+            BrandMeisterRelationSnapshot(
+                relation_type="BM_DEVICE_ACTIVE_ON_TG",
+                batch_no="2026040310",
+                start_time="2026-04-03T10:00:00",
+                device_id=1001,
+                tg_id=91,
+                slot=1,
+            )
+        ]
+
+        await repository.upsert_talkgroup_snapshots([talkgroup], relations)
+
+        statements = manager.transactions[0]
+        self.assertEqual(len(statements), 3)
+        self.assertIn("ods_bm_talkgroup_device_relation_all_1h", statements[2][0])
+        self.assertEqual(statements[2][1][0]["device_id"], 1001)
 
 
 class TestBrandMeisterGraphRepository(unittest.IsolatedAsyncioTestCase):
@@ -408,6 +461,173 @@ class TestBrandMeisterGraphRepository(unittest.IsolatedAsyncioTestCase):
         query, kwargs = manager.calls[0]
         self.assertNotIn("d.extra = node.extra", query)
         self.assertNotIn("extra", kwargs["nodes"][0])
+
+
+class TestBrandMeisterGraphSyncService(unittest.IsolatedAsyncioTestCase):
+    async def test_device_master_sync_converts_mysql_decimal_values_for_neo4j(self) -> None:
+        context = build_brandmeister_context()
+        mysql_manager = FakeMySQLManager()
+        graph_manager = FakeNeo4jManager()
+        context.relational_storage_manager = mysql_manager
+        context.graph_storage_manager = graph_manager
+
+        snapshot_time = datetime(2026, 4, 23, 15, 0, 0)
+        mysql_manager.query_results = {
+            "ods_bm_master_all_1h": [
+                {
+                    "batch_no": "2026042315",
+                    "snapshot_time": snapshot_time,
+                    "master_id": Decimal("3101"),
+                    "country": "US",
+                    "address": "master.example",
+                    "connections": Decimal("1"),
+                }
+            ],
+            "ods_bm_device_all_1h": [
+                {
+                    "batch_no": "2026042315",
+                    "snapshot_time": snapshot_time,
+                    "node_id": Decimal("1001"),
+                    "callsign": "TEST",
+                    "device_type": Decimal("2"),
+                    "hardware": "Hytera",
+                    "firmware": "1.0",
+                    "terminal_type": "",
+                    "country": "US",
+                    "city": "",
+                    "agent": "",
+                    "tx": Decimal("439.5000"),
+                    "rx": Decimal("430.5000"),
+                    "colorcode": Decimal("1"),
+                    "status_code": Decimal("4"),
+                    "status_text": "online",
+                    "master_id": Decimal("3101"),
+                    "lat": Decimal("31.2304"),
+                    "lon": Decimal("121.4737"),
+                    "website": "",
+                    "pep": Decimal("25"),
+                    "agl": Decimal("10"),
+                    "priorityDescription": "",
+                    "description": "",
+                    "extra": "{}",
+                }
+            ],
+        }
+
+        synced = await BrandMeisterGraphSyncService(context).sync_if_ready("2026042315", "device_master")
+
+        self.assertTrue(synced)
+        device_node_params = [
+            kwargs["nodes"][0]
+            for query, kwargs in graph_manager.calls
+            if "MERGE (d:bm_device" in query
+        ][0]
+        self.assertIsInstance(device_node_params["tx"], float)
+        self.assertIsInstance(device_node_params["lat"], float)
+        self.assertIsInstance(device_node_params["master_id"], int)
+        relation_params = [
+            kwargs["relations"][0]
+            for query, kwargs in graph_manager.calls
+            if "BM_DEVICE_ON_MASTER" in query and "relations" in kwargs
+        ][0]
+        self.assertIsInstance(relation_params["master_id"], int)
+
+    async def test_talkgroup_sync_reads_own_batch_and_writes_deduped_graph(self) -> None:
+        context = build_brandmeister_context()
+        mysql_manager = FakeMySQLManager()
+        graph_manager = FakeNeo4jManager()
+        context.relational_storage_manager = mysql_manager
+        context.graph_storage_manager = graph_manager
+
+        snapshot_time = datetime(2026, 4, 3, 10, 0, 0)
+        mysql_manager.query_results = {
+            "ods_bm_master_all_1h": [
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "master_id": 3101,
+                    "country": "US",
+                    "address": "master.example",
+                    "connections": 1,
+                }
+            ],
+            "ods_bm_device_all_1h": [
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "node_id": 1001,
+                    "callsign": "TEST",
+                    "device_type": 2,
+                    "hardware": "Hytera",
+                    "firmware": "1.0",
+                    "terminal_type": "",
+                    "country": "US",
+                    "city": "",
+                    "agent": "",
+                    "master_id": 3101,
+                    "priorityDescription": "",
+                    "description": "",
+                    "extra": "{}",
+                }
+            ],
+            "ods_bm_cluster_all_1h": [
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "cluster_id": 310123,
+                    "name": "Cluster",
+                    "master_id": 3101,
+                    "country": "US",
+                    "talkgroup": 3100,
+                    "repeatersOnly": 0,
+                    "connections": 1,
+                }
+            ],
+            "ods_bm_talkgroup_all_1h": [
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "tg_id": 91,
+                    "name": "World Wide",
+                    "connections": 2,
+                    "country": "GLOBAL",
+                }
+            ],
+            "ods_bm_talkgroup_device_relation_all_1h": [
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "tg_id": 91,
+                    "device_id": 1001,
+                    "slot": 1,
+                    "relation_type": "BM_DEVICE_ACTIVE_ON_TG",
+                    "source": "brandmeister",
+                },
+                {
+                    "batch_no": "2026040310",
+                    "snapshot_time": snapshot_time,
+                    "tg_id": 91,
+                    "device_id": 1001,
+                    "slot": 1,
+                    "relation_type": "BM_DEVICE_ACTIVE_ON_TG",
+                    "source": "brandmeister",
+                },
+            ],
+        }
+
+        synced = await BrandMeisterGraphSyncService(context).sync_if_ready("2026040310", "talkgroup")
+
+        self.assertTrue(synced)
+        self.assertNotIn("bm:task:status:graph_sync_talkgroup:2026040310", context.redis_client.values)
+        self.assertIn("neo4j_topology_task", mysql_manager.transactions[-1][0][0])
+        self.assertEqual(mysql_manager.transactions[-1][0][1]["status"], "SUCCESS")
+        talkgroup_relation_writes = [
+            kwargs["relations"]
+            for query, kwargs in graph_manager.calls
+            if "BM_DEVICE_ACTIVE_ON_TG" in query and "relations" in kwargs
+        ]
+        self.assertEqual(len(talkgroup_relation_writes), 1)
+        self.assertEqual(len(talkgroup_relation_writes[0]), 1)
 
 
 class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
@@ -467,7 +687,8 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         await service.capture_and_sync("2026040310")
 
         self.assertEqual(service.mysql_repository.persisted_batches, [[310123]])
-        self.assertEqual(service.graph_repository.cluster_batches, [[310123]])
+        self.assertEqual(service.graph_repository.cluster_batches, [])
+        self.assertEqual(service.graph_repository.cluster_relation_batches, [])
         self.assertEqual(await service.redis_repository.list_pending_batches("cluster"), [])
         current_meta = json.loads(context.redis_client.values["bm:batch:meta:2026040310"])
         self.assertEqual(current_meta["status"], "SUCCESS")
@@ -549,10 +770,10 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         await service.capture_and_sync("2026040310")
 
         self.assertEqual(service.mysql_repository.batch_sizes, [2, 1])
-        self.assertEqual(service.graph_repository.talkgroup_batches, [[91, 92], [93]])
+        self.assertEqual(service.graph_repository.talkgroup_batches, [])
         self.assertEqual(
-            service.graph_repository.talkgroup_edge_calls,
-            [(91, 1), (92, 1), (93, 1)],
+            [relation.slot for relation in service.mysql_repository.persisted_relations],
+            [1, 2, 1],
         )
 
     async def test_talkgroup_service_logs_failed_tg_id_in_chinese(self) -> None:
@@ -575,7 +796,8 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         self.assertIn("BrandMeister TalkGroup", joined)
         self.assertIn("92", joined)
         self.assertIn("查询 TG 92 设备失败", joined)
-        self.assertEqual(service.graph_repository.talkgroup_batches, [[91]])
+        self.assertEqual(service.graph_repository.talkgroup_batches, [])
+        self.assertEqual([talkgroup.tg_id for talkgroup in service.mysql_repository.persisted_talkgroups], [91])
 
     async def test_talkgroup_service_requeues_timeout_without_blocking_current_round(self) -> None:
         context = build_brandmeister_context(talkgroup_batch_size=2)
@@ -596,7 +818,8 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         await service.capture_and_sync("2026040310")
 
         self.assertEqual(service.rest_client.calls[92], service.RETRY_MAX_ATTEMPTS)
-        self.assertEqual(service.graph_repository.talkgroup_batches, [[91, 93]])
+        self.assertEqual(service.graph_repository.talkgroup_batches, [])
+        self.assertEqual([talkgroup.tg_id for talkgroup in service.mysql_repository.persisted_talkgroups], [91, 93])
         self.assertEqual(
             await service.redis_repository.get_retry_size(service.TASK_NAME, "2026040310"),
             0,
@@ -626,7 +849,7 @@ class TestBrandMeisterServices(unittest.IsolatedAsyncioTestCase):
         await task
 
         self.assertEqual(service.mysql_repository.batch_sizes, [1, 1])
-        self.assertEqual(service.graph_repository.talkgroup_batches, [[91], [92]])
+        self.assertEqual(service.graph_repository.talkgroup_batches, [])
 
     async def test_talkgroup_service_clears_stale_batches_before_current_batch(self) -> None:
         context = build_brandmeister_context(talkgroup_batch_size=2)

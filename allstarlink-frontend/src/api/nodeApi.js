@@ -2,7 +2,6 @@ import axios from 'axios'
 
 const apiClient = axios.create({
   baseURL: '/api',
-  timeout: 30000,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -69,6 +68,48 @@ class NodeApi {
 
     return apiClient.get(sourceConfig.detail(identity))
   }
+
+  async getHistoryBatches(source, date) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/batches`, {
+      params: { date }
+    })
+  }
+
+  async getTileMeta(source, batchNo) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/tiles/meta`, {
+      params: { batchNo }
+    })
+  }
+
+  async getEdgesByNode(source, batchNo, nodeId, limit = 100) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/edges/by-node`, {
+      params: { batchNo, nodeId, limit }
+    })
+  }
+
+  async getAllEdges(source, batchNo) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/edges/all`, {
+      params: { batchNo }
+    })
+  }
+
+  async getTopConnectedNodes(source, batchNo, limit = 20) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/nodes/top-connected`, {
+      params: { batchNo, limit }
+    })
+  }
+
+  async triggerBuildBatch(source, batchNo) {
+    return apiClient.post(`/v1/map-tiles/${encodeURIComponent(source)}/build-batch`, null, {
+      params: { batchNo }
+    })
+  }
+
+  async getEdgesByBbox(source, params) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/edges/by-bbox`, {
+      params
+    })
+  }
 }
 
 export const nodeApi = new NodeApi()
@@ -77,3 +118,14 @@ export const getStatsOverview = () => nodeApi.getStatsOverview()
 export const getDataSourceOverview = () => nodeApi.getDataSourceOverview()
 export const getNodePageBySource = (source, params) => nodeApi.getNodePageBySource(source, params)
 export const getNodeDetailBySource = (source, identity) => nodeApi.getNodeDetailBySource(source, identity)
+export const getHistoryBatches = (source, date) => nodeApi.getHistoryBatches(source, date)
+export const getTileMeta = (source, batchNo) => nodeApi.getTileMeta(source, batchNo)
+export const getEdgesByNode = (source, batchNo, nodeId, limit) =>
+  nodeApi.getEdgesByNode(source, batchNo, nodeId, limit)
+export const getAllEdges = (source, batchNo) =>
+  nodeApi.getAllEdges(source, batchNo)
+export const getTopConnectedNodes = (source, batchNo, limit) =>
+  nodeApi.getTopConnectedNodes(source, batchNo, limit)
+export const triggerBuildBatch = (source, batchNo) =>
+  nodeApi.triggerBuildBatch(source, batchNo)
+export const getEdgesByBbox = (source, params) => nodeApi.getEdgesByBbox(source, params)

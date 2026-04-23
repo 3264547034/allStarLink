@@ -31,8 +31,8 @@ class FakeSession:
         self.responses = list(responses)
         self.calls = []
 
-    def get(self, url):
-        self.calls.append(("get", url))
+    def get(self, url, **kwargs):
+        self.calls.append(("get", url, kwargs))
         return self.responses.pop(0)
 
     async def close(self):
@@ -55,6 +55,8 @@ class TestArednClient(unittest.IsolatedAsyncioTestCase):
                 request_delay_min=0,
                 request_delay_max=0,
                 request_timeout_seconds=60,
+                proxy_url="http://47.99.202.22:7890",
+                proxy_enabled=True,
             ),
         )
         client.session = FakeSession(
@@ -79,3 +81,7 @@ class TestArednClient(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(payload)
         self.assertEqual(len(payload.nodes), 1)
         self.assertEqual(len(client.session.calls), 2)
+        self.assertEqual(
+            client.session.calls[0][2]["proxy"],
+            "http://47.99.202.22:7890",
+        )
