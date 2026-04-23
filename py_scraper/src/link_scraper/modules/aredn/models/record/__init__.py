@@ -29,6 +29,7 @@ class ArednOnlineDetailRecord:
     lastseen: int | None
     firstseen: int | None
     batch_no: int
+    connection_info: dict[str, Any] | None = None
 
     def validate(self) -> bool:
         return bool(self.name)

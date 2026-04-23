@@ -159,6 +159,7 @@ class OdsNodeDetailRecord:
     links: Optional[Any]
     port: Optional[str]
     batch_no: Optional[str]
+    connection_info: Optional[Dict[str, Any]] = None
 
     def validate(self) -> bool:
         return isinstance(self.node_id, int) and self.node_id > 0

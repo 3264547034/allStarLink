@@ -40,6 +40,8 @@ class NetworkRuntimeConfig:
     request_delay_min: float
     request_delay_max: float
     request_timeout_seconds: float
+    proxy_url: str | None = None
+    proxy_enabled: bool = True
 
 
 @dataclass
@@ -208,6 +210,8 @@ class Settings:
                 request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.8")),
                 request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "1.0")),
                 request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
+                proxy_url=os.getenv("SCRAPER_PROXY_URL", "http://47.99.202.22:7890"),
+                proxy_enabled=_read_bool_env("SCRAPER_PROXY_ENABLED", False),
             ),
             priority=PriorityConfig(
                 high=100,
@@ -235,7 +239,7 @@ class Settings:
                         os.getenv("ALLSTARLINK_RETRY_BACKOFF", os.getenv("RETRY_BACKOFF", "2"))
                     ),
                     cooldown_429=int(
-                        os.getenv("ALLSTARLINK_COOLDOWN_429", os.getenv("COOLDOWN_429", "60"))
+                        os.getenv("ALLSTARLINK_COOLDOWN_429", os.getenv("COOLDOWN_429", "30"))
                     ),
                     request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "1.3")),
                     request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "1.5")),
@@ -244,6 +248,14 @@ class Settings:
                             "ALLSTARLINK_REQUEST_TIMEOUT_SECONDS",
                             os.getenv("REQUEST_TIMEOUT_SECONDS", "60"),
                         )
+                    ),
+                    proxy_url=os.getenv(
+                        "ALLSTARLINK_PROXY_URL",
+                        os.getenv("SCRAPER_PROXY_URL", "http://47.99.202.22:7890"),
+                    ),
+                    proxy_enabled=_read_bool_env(
+                        "ALLSTARLINK_PROXY_ENABLED",
+                        _read_bool_env("SCRAPER_PROXY_ENABLED", False),
                     ),
                 ),
                 tasks=AllStarLinkTasksConfig(

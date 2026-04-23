@@ -6,6 +6,8 @@ from datetime import datetime
 from ....app.context import AppContext
 from ....sources import build_source_components
 from ....utils import GeoEnricher
+from ....utils.neo4j_topology_task_repository import Neo4jTopologyTaskRepository
+from ....utils.neo4j_topology_write_lock import Neo4jTopologyWriteLock
 from ..mappers import ArednRecordMapper
 from ..models.domain import ArednNodeSnapshot
 from ..repositories.online_snapshot_repository import ArednOnlineSnapshotRepository
@@ -23,6 +25,8 @@ class ArednOnlineSnapshotService:
             context.relational_storage_manager,
             context.graph_storage_manager,
         )
+        self.topology_task_repository = Neo4jTopologyTaskRepository(context.relational_storage_manager)
+        self.write_lock = Neo4jTopologyWriteLock(context.redis_client)
         self.geo_enricher = GeoEnricher(context.redis_client)
 
     async def capture_and_sync(self, batch_no: str) -> None:
@@ -52,7 +56,21 @@ class ArednOnlineSnapshotService:
             detail_records,
             dim_records,
         )
-        await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
+
+        lock_token = await self.write_lock.acquire(f"{batch_no}:aredn:online_snapshot")
+        try:
+            await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
+            await self.topology_task_repository.mark_success(batch_no, "aredn", "online_snapshot")
+        except Exception as exc:
+            await self.topology_task_repository.mark_failed(
+                batch_no,
+                "aredn",
+                "online_snapshot",
+                f"{type(exc).__name__}: {exc}",
+            )
+            logger.error("aredn.online_snapshot: Neo4j 拓扑构建失败 batch_no=%s error=%s", batch_no, exc, exc_info=True)
+        finally:
+            await self.write_lock.release(lock_token)
         logger.info(
             "aredn.online_snapshot: 批次同步完成 batch_no=%s nodes=%s links=%s",
             batch_no,

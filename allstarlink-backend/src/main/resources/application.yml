@@ -18,17 +18,21 @@ spring:
       max-lifetime: 540000
       keepalive-time: 120000
 
-  data:
-    redis:
-      host: 47.99.202.22
-      port: 6379
-      password: 0595
-      database: 0
   redis:
     host: 47.99.202.22
     port: 6379
     password: 0595
     database: 0
+    timeout: 5000ms # 连接超时
+    lettuce:
+      pool:
+        max-active: 20
+        max-idle: 10
+        min-idle: 2
+        max-wait: -1ms
+      # 增加这一行，解决公网连接重置问题
+      shutdown-timeout: 100ms
+
   neo4j:
     uri: bolt://47.99.202.22:7687
     connection-timeout: 15s
@@ -67,7 +71,7 @@ framework:
       prefix: "allstarlink:"
 
 map-tile:
-  dev-base-dir:  D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
+  dev-base-dir: D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
   prod-base-dir: /opt/allstarlink/tiles
   prod-root-dir: /opt/allstarlink/tiles
   tile-builder-executable: tile-builder

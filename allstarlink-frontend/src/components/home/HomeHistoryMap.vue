@@ -4,7 +4,6 @@
       <div class="card-header">
         <div>
           <span class="card-title">历史地图</span>
-          <p class="card-subtitle">{{ currentSourceMeta.subtitle }}</p>
         </div>
         <div class="header-actions">
           <div class="source-switch" role="tablist" aria-label="地图数据源切换">
@@ -29,29 +28,26 @@
       <div class="toolbar-main">
         <div class="toolbar-item batch-select-item">
           <span class="label">时间批次</span>
-          <el-select
+          <el-cascader
             v-model="selectedBatchNo"
             class="batch-select"
-            placeholder="选择小时批次"
+            placeholder="选择月-日-小时"
+            :options="batchPickerOptions"
+            :props="batchPickerProps"
+            clearable
             filterable
             :disabled="loadingBatch"
             @change="handleBatchSelect"
           >
-            <el-option
-              v-for="item in batchOptions"
-              :key="item.batchNo"
-              :label="item.label"
-              :value="item.batchNo"
-              :disabled="!item.selectable"
-            >
+            <template #default="{ node, data }">
               <div class="batch-option">
-                <span>{{ item.label }}</span>
-                <el-tag size="small" :type="item.statusType">
-                  {{ item.statusText }}
+                <span>{{ data.label }}</span>
+                <el-tag v-if="node.isLeaf" size="small" :type="data.statusType">
+                  {{ data.statusText }}
                 </el-tag>
               </div>
-            </el-option>
-          </el-select>
+            </template>
+          </el-cascader>
         </div>
 
         <div class="toolbar-item search-item">
@@ -161,7 +157,6 @@
         <div class="table-header">
           <div>
           <h3>{{ topTableTitle }}</h3>
-          <p>{{ topTableDescription }}</p>
           </div>
         </div>
 
@@ -215,35 +210,30 @@ const MARKER_ICON_IDS = {
   muted: 'history-marker-muted'
 }
 const TOP_NODE_LIMIT = 20
-const BATCH_PAST_HOURS = 48
-const BATCH_FUTURE_HOURS = 6
 const SOURCE_OPTIONS = [
   {
     code: 'allstarlink',
     label: 'AllStarLink',
     tagType: 'success',
-    subtitle: '首页直接查看 AllStarLink 小时级节点分布与局部连接关系',
     fallbackLayerName: 'allstarlink_points'
   },
   {
     code: 'aredn',
     label: 'AREDN',
     tagType: 'warning',
-    subtitle: '首页直接查看 AREDN 小时级节点分布与局部连接关系',
     fallbackLayerName: 'aredn_points'
   },
   {
     code: 'brandmeister',
     label: 'BrandMeister',
     tagType: 'danger',
-    subtitle: '首页直接查看 BrandMeister 小时级 device 与 TG 节点分布及其连接关系',
     fallbackLayerName: 'brandmeister_points'
   }
 ]
 
 const mapRef = ref(null)
 const currentSource = ref(SOURCE_OPTIONS[0].code)
-const availableBatchSet = ref(new Set())
+const availableBatchItems = ref([])
 const selectedBatchNo = ref('')
 const currentTileMeta = ref(null)
 const loadingBatch = ref(false)
@@ -262,6 +252,9 @@ const topNodesLoading = ref(false)
 let mapInstance = null
 let deckOverlay = null
 const sourceOptions = SOURCE_OPTIONS
+const batchPickerProps = {
+  emitPath: false
+}
 
 const currentSourceMeta = computed(() => {
   return sourceOptions.find((item) => item.code === currentSource.value) || sourceOptions[0]
@@ -276,27 +269,48 @@ const sourceThumbStyle = computed(() => {
 })
 
 const batchOptions = computed(() => {
-  const options = []
-  const now = new Date()
-  now.setMinutes(0, 0, 0)
-  const latestAllowedBatchTime = new Date(now.getTime() - 60 * 60 * 1000)
+  // 1. 以后端返回的近 7 天批次状态作为唯一数据源，不再前端自行推断状态。
+  // 2. 补齐标签、状态文案和 Element Plus 标签类型，保证控件展示字段稳定。
+  // 3. selectable 直接沿用后端结果，使无数据小时保持禁用。
+  return availableBatchItems.value.map((item) => ({
+    batchNo: item.batchNo,
+    label: item.label || formatBatchLabelFromBatchNo(item.batchNo),
+    generated: item.status === 'GENERATED',
+    selectable: Boolean(item.selectable),
+    status: item.status,
+    statusText: item.statusText || resolveBatchStatusText(item.status),
+    statusType: resolveBatchStatusType(item.status)
+  }))
+})
 
-  for (let offset = BATCH_FUTURE_HOURS; offset >= -BATCH_PAST_HOURS; offset -= 1) {
-    const itemDate = new Date(now.getTime() + offset * 60 * 60 * 1000)
-    const batchNo = formatBatchNo(itemDate)
-    const generated = availableBatchSet.value.has(batchNo)
-    const selectable = itemDate.getTime() <= latestAllowedBatchTime.getTime()
-    options.push({
-      batchNo,
-      label: formatBatchLabel(itemDate),
-      generated,
-      selectable,
-      statusText: generated ? '已生成' : selectable ? '可生成' : '不可生成',
-      statusType: generated ? 'success' : selectable ? 'warning' : 'info'
+const batchPickerOptions = computed(() => {
+  // 1. 先按 batchNo 的 MMDD 部分把小时批次归组，形成月-日层级。
+  // 2. 再把每个小时作为叶子选项，并附带状态文案和禁用标记。
+  // 3. 最后转换为 cascader 需要的数组结构，保持后端返回顺序。
+  const groupMap = new Map()
+
+  batchOptions.value.forEach((item) => {
+    const groupKey = item.batchNo ? item.batchNo.substring(4, 8) : 'unknown'
+    const groupLabel = formatBatchDayLabel(item.batchNo)
+
+    if (!groupMap.has(groupKey)) {
+      groupMap.set(groupKey, {
+        value: groupKey,
+        label: groupLabel,
+        children: []
+      })
+    }
+
+    groupMap.get(groupKey).children.push({
+      value: item.batchNo,
+      label: formatBatchHourLabel(item.batchNo),
+      disabled: !item.selectable,
+      statusText: item.statusText,
+      statusType: item.statusType
     })
-  }
+  })
 
-  return options
+  return Array.from(groupMap.values())
 })
 
 const currentBatchLabel = computed(() => {
@@ -315,20 +329,13 @@ const topTableTitle = computed(() => {
   return `${currentSourceMeta.value.label} 当前批次高连接节点`
 })
 
-const topTableDescription = computed(() => {
-  if (currentSource.value === 'brandmeister') {
-    return '展示当前批次连接数最高的前 20 个 TG 节点，可直接定位并查看其与 device 的拓扑关系。'
-  }
-  return '展示当前批次连接数最高的前 20 个节点，可直接定位并查看其拓扑关系。'
-})
-
 const latestSelectableBatchNo = computed(() => {
   const item = batchOptions.value.find((option) => option.selectable)
   return item?.batchNo || ''
 })
 
 const latestGeneratedBatchNo = computed(() => {
-  const item = batchOptions.value.find((option) => option.generated && option.selectable)
+  const item = batchOptions.value.find((option) => option.status === 'GENERATED' && option.selectable)
   return item?.batchNo || ''
 })
 
@@ -357,20 +364,45 @@ const focusNodeIds = computed(() => {
   return nodeIds
 })
 
-function formatBatchNo(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hour = String(date.getHours()).padStart(2, '0')
-  return `${year}${month}${day}${hour}`
+function formatBatchLabelFromBatchNo(batchNo) {
+  if (!batchNo || batchNo.length < 10) {
+    return batchNo || '-'
+  }
+  return `${batchNo.substring(4, 6)}-${batchNo.substring(6, 8)} ${batchNo.substring(8, 10)}:00`
 }
 
-function formatBatchLabel(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hour = String(date.getHours()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hour}:00`
+function formatBatchDayLabel(batchNo) {
+  if (!batchNo || batchNo.length < 8) {
+    return '未知日期'
+  }
+  return `${batchNo.substring(4, 6)}-${batchNo.substring(6, 8)}`
+}
+
+function formatBatchHourLabel(batchNo) {
+  if (!batchNo || batchNo.length < 10) {
+    return batchNo || '-'
+  }
+  return `${batchNo.substring(8, 10)}:00`
+}
+
+function resolveBatchStatusText(status) {
+  if (status === 'GENERATED') {
+    return '已生成'
+  }
+  if (status === 'BUILDABLE') {
+    return '可生成'
+  }
+  return '无数据'
+}
+
+function resolveBatchStatusType(status) {
+  if (status === 'GENERATED') {
+    return 'success'
+  }
+  if (status === 'BUILDABLE') {
+    return 'warning'
+  }
+  return 'info'
 }
 
 function buildBaseStyle() {
@@ -903,35 +935,17 @@ async function initMap() {
   })
 }
 
-async function loadAvailableBatchSet() {
-  const today = new Date()
-  const dates = []
-
-  for (let index = 0; index < 3; index += 1) {
-    const currentDate = new Date(today.getTime() - index * 24 * 60 * 60 * 1000)
-    const year = currentDate.getFullYear()
-    const month = String(currentDate.getMonth() + 1).padStart(2, '0')
-    const day = String(currentDate.getDate()).padStart(2, '0')
-    dates.push(`${year}-${month}-${day}`)
+async function loadAvailableBatchItems() {
+  try {
+    // 1. 按当前数据源从后端加载近 7 天批次状态。
+    // 2. 后端已完成 Neo4j 数据判断、本地文件判断和 Redis 缓存处理。
+    // 3. 前端只保存原始批次项，后续展示字段由 computed 统一转换。
+    const payload = await getHistoryBatches(currentSource.value)
+    availableBatchItems.value = Array.isArray(payload?.batches) ? payload.batches : []
+  } catch (error) {
+    availableBatchItems.value = []
+    statusMessage.value = error?.message || '批次状态加载失败。'
   }
-
-  const nextSet = new Set()
-
-  for (const date of dates) {
-    try {
-      const payload = await getHistoryBatches(currentSource.value, date)
-      const batches = Array.isArray(payload?.batches) ? payload.batches : []
-      batches.forEach((item) => {
-        if (item?.batchNo) {
-          nextSet.add(item.batchNo)
-        }
-      })
-    } catch (error) {
-      // 批次探测失败时直接跳过该日期，避免影响下拉框的主体功能。
-    }
-  }
-
-  availableBatchSet.value = nextSet
 }
 
 async function loadTileMeta(batchNo) {
@@ -948,7 +962,7 @@ async function renderBatch(batchNo) {
   const selectedOption = batchOptions.value.find((item) => item.batchNo === batchNo)
   if (selectedOption && !selectedOption.selectable) {
     emptyMessage.value = ''
-    statusMessage.value = `批次 ${selectedOption.label} 当前不可生成，请选择当前小时或更早的批次。`
+    statusMessage.value = `批次 ${selectedOption.label} 无数据，无法生成地图。`
     return
   }
 
@@ -964,7 +978,7 @@ async function renderBatch(batchNo) {
     } catch (error) {
       statusMessage.value = `${currentSourceMeta.value.label} 批次 ${batchNo} 尚未就绪，正在触发生成。`
       await triggerBuildBatch(currentSource.value, batchNo)
-      await loadAvailableBatchSet()
+      await loadAvailableBatchItems()
       await loadTopConnectedNodes(batchNo)
     }
 
@@ -1004,8 +1018,11 @@ async function handleSourceChange(source) {
     return
   }
 
+  // 1. 先切换当前数据源并清空旧批次、瓦片、表格和拓扑状态。
+  // 2. 再重新加载该数据源近 7 天批次状态，并选择最新可用批次。
+  // 3. 最后渲染新批次，保证地图、拓扑缓存和表格都跟随数据源同步切换。
   currentSource.value = source
-  availableBatchSet.value = new Set()
+  availableBatchItems.value = []
   selectedBatchNo.value = ''
   currentTileMeta.value = null
   emptyMessage.value = ''
@@ -1015,18 +1032,18 @@ async function handleSourceChange(source) {
   updateDeckLayers()
   statusMessage.value = `正在切换到 ${currentSourceMeta.value.label} 地图数据源。`
 
-  await loadAvailableBatchSet()
+  await loadAvailableBatchItems()
   selectedBatchNo.value = latestPreferredBatchNo.value
   await renderBatch(selectedBatchNo.value)
 }
 
 onMounted(async () => {
   // 1. 先初始化底图和 deck 叠加层。
-  // 2. 再预加载已生成批次集合，用于下拉框显示“已生成 / 可生成 / 不可生成”状态。
-  // 3. 默认渲染当前整点小时，如无数据则自动触发生成。
+  // 2. 再预加载近 7 天批次状态，用于月-日-小时控件展示“无数据 / 可生成 / 已生成”。
+  // 3. 默认优先渲染最新已生成批次，否则选择最新可生成批次并触发构建。
   await nextTick()
   await initMap()
-  await loadAvailableBatchSet()
+  await loadAvailableBatchItems()
 
   selectedBatchNo.value = latestPreferredBatchNo.value
   await renderBatch(selectedBatchNo.value)
@@ -1108,12 +1125,6 @@ onBeforeUnmount(() => {
   font-size: 18px;
   font-weight: 700;
   color: #1f2937;
-}
-
-.card-subtitle {
-  margin: 6px 0 0;
-  color: #6b7280;
-  font-size: 13px;
 }
 
 .toolbar {

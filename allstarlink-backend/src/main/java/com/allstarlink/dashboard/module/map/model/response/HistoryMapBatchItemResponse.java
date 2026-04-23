@@ -15,4 +15,14 @@ public class HistoryMapBatchItemResponse {
     private Boolean hasPoints;
 
     private Boolean hasEdges;
+
+    private Boolean hasNeo4jData;
+
+    private Boolean hasLocalTile;
+
+    private String status;
+
+    private String statusText;
+
+    private Boolean selectable;
 }

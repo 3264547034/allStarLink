@@ -41,6 +41,34 @@ public class BrandMeisterHistoryMapGraphQueryStrategy extends AbstractHistoryMap
     }
 
     @Override
+    public List<String> listAvailableBatchNos(String startBatchNo, String endBatchNo) {
+        // 1. 先在 Java 侧展开近 7 天小时窗，避免 Cypher 中做复杂时间格式化。
+        // 2. 再用单条 UNWIND 查询批量判断每个小时窗内是否存在有效时态关系。
+        // 3. 最后只返回有有效 device->tg 关系的小时批次，供前端判断可生成状态。
+        List<Map<String, Object>> batches = buildBatchWindows(startBatchNo, endBatchNo);
+        String cypher =
+                "UNWIND $batches AS batch " +
+                        "MATCH (:bm_device)-[r:BM_DEVICE_ACTIVE_ON_TG]->(:bm_talkgroup) " +
+                        "WHERE r.start_time < batch.batchEnd " +
+                        "  AND (r.end_time IS NULL OR r.end_time >= batch.batchStart) " +
+                        "RETURN DISTINCT batch.batchNo AS batchNo " +
+                        "ORDER BY batchNo ASC";
+        Map<String, Object> params = new LinkedHashMap<String, Object>();
+        params.put("batches", batches);
+        log.info("history-map neo4j query, source={}, operation=listAvailableBatchNos, cypher={}",
+                getSource().getCode(), renderCypher(cypher, params));
+
+        try (Session session = neo4jDriver.session()) {
+            List<Record> records = session.run(cypher, parameter("batches", batches)).list();
+            List<String> results = new ArrayList<String>(records.size());
+            for (Record record : records) {
+                results.add(asString(record, "batchNo"));
+            }
+            return results;
+        }
+    }
+
+    @Override
     public List<HistoryMapGraphEdgeDO> listEdgesByNode(String batchNo, String nodeId, int limit) {
         // 1. 先把小时批次号解析成查询时间窗，统一 BrandMeister 时态边的命中口径。
         // 2. 再把前端传入的复合 nodeId 解析成 TG 或设备节点选择器。
@@ -370,6 +398,22 @@ public class BrandMeisterHistoryMapGraphQueryStrategy extends AbstractHistoryMap
         // 2. 再统一换算成 [batchStart, batchEnd) 时间窗，供所有 BrandMeister Cypher 共用。
         LocalDateTime batchStart = LocalDateTime.parse(batchNo, BATCH_FORMATTER);
         return new BatchTimeRange(batchStart.toString(), batchStart.plusHours(1).toString());
+    }
+
+    private List<Map<String, Object>> buildBatchWindows(String startBatchNo, String endBatchNo) {
+        LocalDateTime current = LocalDateTime.parse(startBatchNo, BATCH_FORMATTER);
+        LocalDateTime end = LocalDateTime.parse(endBatchNo, BATCH_FORMATTER);
+        List<Map<String, Object>> results = new ArrayList<Map<String, Object>>();
+
+        while (!current.isAfter(end)) {
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("batchNo", current.format(BATCH_FORMATTER));
+            item.put("batchStart", current.toString());
+            item.put("batchEnd", current.plusHours(1).toString());
+            results.add(item);
+            current = current.plusHours(1);
+        }
+        return results;
     }
 
     private NodeSelector parseNodeSelector(String nodeId) {

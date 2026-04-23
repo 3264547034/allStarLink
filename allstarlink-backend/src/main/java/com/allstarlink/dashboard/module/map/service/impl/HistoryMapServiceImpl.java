@@ -2,9 +2,7 @@ package com.allstarlink.dashboard.module.map.service.impl;
 
 import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
 import com.allstarlink.dashboard.framework.exception.BusinessException;
-import com.allstarlink.dashboard.module.map.converter.HistoryMapConverter;
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
-import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchItemResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapEdgeResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapNodeEdgesResponse;
@@ -14,6 +12,7 @@ import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeList
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapViewportEdgesResponse;
 import com.allstarlink.dashboard.module.map.service.HistoryMapService;
+import com.allstarlink.dashboard.module.map.support.HistoryMapBatchStatusService;
 import com.allstarlink.dashboard.module.map.support.HistoryMapTopologyCacheReader;
 import com.allstarlink.dashboard.module.map.support.MapSourceStrategy;
 import com.allstarlink.dashboard.module.map.support.MapSourceStrategyRegistry;
@@ -25,8 +24,6 @@ import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyNodeDto
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -42,10 +39,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class HistoryMapServiceImpl implements HistoryMapService {
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-
-    private static final DateTimeFormatter DATE_KEY_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
-
     private static final int DEFAULT_NODE_LIMIT = 100;
 
     private static final int VIEWPORT_SUMMARY_ZOOM = 5;
@@ -56,27 +49,19 @@ public class HistoryMapServiceImpl implements HistoryMapService {
 
     private static final int DETAIL_EDGE_LIMIT = 800;
 
-    private final HistoryMapConverter historyMapConverter;
-
     private final HistoryMapTopologyCacheReader historyMapTopologyCacheReader;
 
     private final MapSourceStrategyRegistry mapSourceStrategyRegistry;
 
+    private final HistoryMapBatchStatusService historyMapBatchStatusService;
+
     @Override
     public HistoryMapBatchListResponse listBatches(String source, String date) {
-        MapSourceStrategy sourceStrategy = mapSourceStrategyRegistry.getRequiredStrategy(source);
-        LocalDate targetDate = parseDate(date);
-        List<String> batchNos = sourceStrategy.listBatchNosByDateKey(targetDate.format(DATE_KEY_FORMATTER));
-
-        List<HistoryMapBatchItemResponse> items = batchNos.stream()
-                .map(historyMapConverter::toBatchItem)
-                .collect(Collectors.toList());
-
-        HistoryMapBatchListResponse response = new HistoryMapBatchListResponse();
-        response.setSource(sourceStrategy.getSource().getDisplayName());
-        response.setDate(targetDate.format(DATE_FORMATTER));
-        response.setBatches(items);
-        return response;
+        // 1. 历史地图批次状态统一按近 7 天返回，date 参数仅保留接口兼容。
+        // 2. 批次是否有数据由 Neo4j 判定，是否已生成由本地地图缓存文件判定。
+        // 3. 查询结果先走 Redis 1 小时缓存，避免前端频繁刷新时反复扫描 Neo4j。
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        return historyMapBatchStatusService.listRecentBatchStatuses(sourceEnum);
     }
 
     @Override
@@ -395,17 +380,6 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     private int getDegree(Map<String, Integer> degreeMap, String nodeId) {
         Integer degree = degreeMap.get(nodeId);
         return degree == null ? 0 : degree;
-    }
-
-    private LocalDate parseDate(String date) {
-        if (date == null || date.trim().isEmpty()) {
-            return LocalDate.now();
-        }
-        try {
-            return LocalDate.parse(date, DATE_FORMATTER);
-        } catch (Exception ex) {
-            throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "date 格式必须为 yyyy-MM-dd");
-        }
     }
 
     private void validateBatchNo(String batchNo) {

@@ -119,6 +119,53 @@ class NodeListSnapshotRepository:
             len(params_list),
         )
 
+    async def upsert_online_list_stubs(self, items: list[NodeOnlineListItem]) -> None:
+        if not items:
+            return
+
+        query = """
+            INSERT INTO ods_asl_node_online_list
+            (node_id, batch_no, callsign, frequency, tone, location, country,
+             site_name, affiliation, connections, latitude, longitude)
+            VALUES
+            (:node_id, :batch_no, :callsign, :frequency, :tone, :location, :country,
+             :site_name, :affiliation, :connections, :latitude, :longitude)
+            ON DUPLICATE KEY UPDATE
+             callsign = VALUES(callsign),
+             frequency = VALUES(frequency),
+             tone = VALUES(tone),
+             location = VALUES(location),
+             country = VALUES(country),
+             site_name = VALUES(site_name),
+             affiliation = VALUES(affiliation),
+             connections = VALUES(connections),
+             latitude = VALUES(latitude),
+             longitude = VALUES(longitude),
+             update_time = CURRENT_TIMESTAMP
+        """
+        params_list = [
+            {
+                "node_id": item.node_id,
+                "batch_no": item.batch_no,
+                "callsign": item.callsign,
+                "frequency": item.frequency,
+                "tone": item.tone,
+                "location": item.location,
+                "country": item.country,
+                "site_name": item.site_name,
+                "affiliation": item.affiliation,
+                "connections": item.connections,
+                "latitude": item.latitude,
+                "longitude": item.longitude,
+            }
+            for item in items
+        ]
+        await self._execute_many_in_batches(
+            query,
+            params_list,
+            log_prefix="node_topology: online_list linked stub upsert",
+        )
+
     async def get_dim_nodes_geo_map(self, items: list[NodeOnlineListItem]) -> dict[int, dict]:
         """Bulk fetch current geo fields from dim_nodes."""
 

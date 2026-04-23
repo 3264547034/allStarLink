@@ -453,21 +453,26 @@ class TestArednOnlineSnapshotService(unittest.IsolatedAsyncioTestCase):
 
         await service.capture_and_sync("2026032010")
 
-        self.assertEqual(len(context.relational_storage_manager.transactions), 1)
+        self.assertEqual(len(context.relational_storage_manager.transactions), 2)
         statements = context.relational_storage_manager.transactions[0]
-        self.assertEqual(len(statements), 6)
+        self.assertEqual(len(statements), 7)
         self.assertEqual(statements[0][1]["count"], 2)
-        self.assertIn("UPDATE dim_aredn_nodes_detail", statements[1][0])
+        self.assertIn("DELETE FROM ods_aredn_node_online_details", statements[1][0])
+        self.assertIn("UPDATE dim_aredn_nodes_detail", statements[2][0])
         self.assertNotEqual(
             statements[0][1]["timestamp"],
             datetime.fromtimestamp(1773825010390 / 1000),
         )
-        self.assertEqual(statements[2][1]["name"], "AA2CP-Brooklyn-NY-TUN")
-        self.assertEqual(statements[3][1]["name"], "W2ABC-NODE-1")
-        self.assertEqual(statements[4][1]["name"], "AA2CP-Brooklyn-NY-TUN")
-        self.assertEqual(statements[5][1]["name"], "W2ABC-NODE-1")
+        self.assertEqual(statements[3][1]["name"], "AA2CP-Brooklyn-NY-TUN")
+        self.assertIn('"link_type": "RF"', statements[3][1]["connection_info"])
+        self.assertEqual(statements[4][1]["name"], "W2ABC-NODE-1")
+        self.assertEqual(statements[5][1]["name"], "AA2CP-Brooklyn-NY-TUN")
+        self.assertEqual(statements[6][1]["name"], "W2ABC-NODE-1")
         self.assertEqual(len(context.graph_storage_manager.write_calls), 2)
         self.assertEqual(len(context.graph_storage_manager.read_calls), 1)
+        topology_task_statement = context.relational_storage_manager.transactions[1][0]
+        self.assertIn("neo4j_topology_task", topology_task_statement[0])
+        self.assertEqual(topology_task_statement[1]["status"], "SUCCESS")
         await service.close()
 
 
@@ -658,7 +663,7 @@ class TestArednGraphLinkMapping(unittest.TestCase):
             meshrf={},
             sysinfo={},
             interfaces=[],
-            link_info={"10.1.1.1": {"hostname": "AA2CP-Brooklyn-NY-TUN.local.mesh", "linkType": "RF"}},
+            link_info={"10.1.1.1": {"hostname": "AA2CP-Brooklyn-NY-TUN.local.mesh", "linkType": "DtD"}},
             lastseen=1,
             firstseen=1,
             connections=1,
@@ -670,6 +675,7 @@ class TestArednGraphLinkMapping(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].src_unique_id, "AA2CP-Brooklyn-NY-TUN_2026032010")
         self.assertEqual(links[0].dst_unique_id, "W2ABC-NODE-1_2026032010")
+        self.assertEqual(links[0].link_type, "DtD")
 
 
 class TestBrandMeisterJobStartup(unittest.IsolatedAsyncioTestCase):

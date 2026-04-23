@@ -14,5 +14,7 @@ public class HistoryMapBatchListResponse {
 
     private String date;
 
+    private Integer days;
+
     private List<HistoryMapBatchItemResponse> batches;
 }

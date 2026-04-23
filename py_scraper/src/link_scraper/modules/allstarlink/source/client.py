@@ -8,6 +8,7 @@ from typing import Optional
 import aiohttp
 
 from ....config.settings import AllStarLinkSourceConfig, NetworkRuntimeConfig
+from ....utils.proxy import resolve_proxy_url
 from ..models.payload import AslNodeDetailsPayload, AslNodeOnlineListPayload
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class AllStarLinkClient:
     async def fetch_node_online_map(self) -> Optional[str]:
         """抓取在线节点地图原始文本。"""
         session = await self._get_session()
-        async with session.get(self.source_config.asl_node_online_map_url) as response:
+        async with session.get(self.source_config.asl_node_online_map_url, proxy=self._proxy_url()) as response:
             if response.status != 200:
                 logger.error("获取在线节点地图失败，状态码: %s", response.status)
                 return None
@@ -60,16 +61,16 @@ class AllStarLinkClient:
     async def fetch_node_detail(self, node_id: int) -> Optional[AslNodeDetailsPayload]:
         """抓取单个节点详情，遇到限流时按共享网络配置退避重试。"""
         url = f"{self.source_config.node_details_url}/{node_id}"
-        session = await self._get_session()
-
         for attempt in range(self.network_config.max_retries):
+            session = await self._get_session()
             try:
-                async with session.get(url) as response:
+                async with session.get(url, proxy=self._proxy_url()) as response:
                     if response.status == 429:
                         logger.warning(
                             "触发速率限制，等待 %s 秒后重试",
                             self.network_config.cooldown_429,
                         )
+                        await self._reset_session()
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
 
@@ -105,18 +106,18 @@ class AllStarLinkClient:
         url: str,
         request_name: str,
     ) -> Optional[dict | list]:
-        session = await self._get_session()
-        request = getattr(session, method)
-
         for attempt in range(self.network_config.max_retries):
+            session = await self._get_session()
+            request = getattr(session, method)
             try:
-                async with request(url) as response:
+                async with request(url, proxy=self._proxy_url()) as response:
                     if response.status == 429:
                         logger.warning(
                             "获取%s触发速率限制，等待 %s 秒后重试",
                             request_name,
                             self.network_config.cooldown_429,
                         )
+                        await self._reset_session()
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
 
@@ -154,3 +155,11 @@ class AllStarLinkClient:
         if not self.session:
             self.session = aiohttp.ClientSession()
         return self.session
+
+    async def _reset_session(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    def _proxy_url(self) -> str | None:
+        return resolve_proxy_url(self.network_config)

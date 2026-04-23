@@ -47,6 +47,7 @@ class BrandMeisterBaseJob:
             await self.redis_repository.set_task_status(self.task_name, batch_no, "RUNNING")
             await self.service.capture_and_sync(batch_no)
             await self.redis_repository.set_task_status(self.task_name, batch_no, "SUCCESS")
+            await self._sync_graph_if_ready(batch_no)
             logger.info("%s：当前批次执行完成，batch_no=%s", self.name, batch_no)
         except Exception as exc:
             await self.redis_repository.set_task_status(
@@ -63,6 +64,11 @@ class BrandMeisterBaseJob:
         self._running = False
         await self.service.close()
         logger.info("%s：任务停止", self.name)
+
+    async def _sync_graph_if_ready(self, batch_no: str) -> None:
+        from ..services.graph_sync_service import BrandMeisterGraphSyncService
+
+        await BrandMeisterGraphSyncService(self.context).sync_if_ready(batch_no, self.task_name)
 
     async def _decide_next_action(self) -> str:
         batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()

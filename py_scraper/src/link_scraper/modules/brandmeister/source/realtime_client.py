@@ -11,6 +11,7 @@ from typing import Any
 import aiohttp
 
 from ....config.settings import BrandmeisterSourceConfig, NetworkRuntimeConfig
+from ....utils.proxy import resolve_proxy_url
 from ....utils.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -130,13 +131,16 @@ class BrandMeisterRealtimeClient:
             raise ValueError(f"Unexpected socket open payload: {body[:200]}")
 
     async def _request(self, method: str, **kwargs):
-        session = await self._get_session()
-        request = getattr(session, method)
-
         for attempt in range(self.network_config.max_retries):
             try:
+                session = await self._get_session()
+                request = getattr(session, method)
                 await self._wait_for_request_slot()
-                response = await request(self.source_config.realtime_url, **kwargs)
+                response = await request(
+                    self.source_config.realtime_url,
+                    proxy=self._proxy_url(),
+                    **kwargs,
+                )
                 if response.status == 429:
                     logger.warning(
                         "brandmeister.realtime: rate limited method=%s cooldown=%ss",
@@ -144,6 +148,7 @@ class BrandMeisterRealtimeClient:
                         self.network_config.cooldown_429,
                     )
                     response.release()
+                    await self._reset_session()
                     await asyncio.sleep(self.network_config.cooldown_429)
                     continue
                 response.raise_for_status()
@@ -165,6 +170,14 @@ class BrandMeisterRealtimeClient:
             timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
             self.session = aiohttp.ClientSession(timeout=timeout)
         return self.session
+
+    async def _reset_session(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    def _proxy_url(self) -> str | None:
+        return resolve_proxy_url(self.network_config)
 
     async def _wait_for_request_slot(self) -> None:
         while not await self.rate_limiter.can_make_request():

@@ -1,6 +1,7 @@
 package com.allstarlink.dashboard.module.maptile.service.impl;
 
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
+import com.allstarlink.dashboard.module.map.support.HistoryMapBatchStatusService;
 import com.allstarlink.dashboard.module.map.support.MapSourceStrategy;
 import com.allstarlink.dashboard.module.map.support.MapSourceStrategyRegistry;
 import com.allstarlink.dashboard.module.maptile.model.dto.TileBuilderCommandDto;
@@ -36,6 +37,8 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
     private final TilePathResolver tilePathResolver;
 
     private final MapSourceStrategyRegistry mapSourceStrategyRegistry;
+
+    private final HistoryMapBatchStatusService historyMapBatchStatusService;
 
     @Value("${map-tile.timeout-seconds:120}")
     private Integer timeoutSeconds;
@@ -73,6 +76,7 @@ public class MapTileBuildServiceImpl implements MapTileBuildService {
         tileBuilderCommandExecutor.uploadTopologyCache(source, batchNo, "edges", edgesCachePath);
         tileBuilderCommandExecutor.uploadTopologyCache(source, batchNo, "adjacency", adjacencyCachePath);
         tileBuilderCommandExecutor.buildBatch(createCommand(sourceEnum, sourceStrategy, batchNo, geoJsonPath));
+        historyMapBatchStatusService.refreshBatchStatusCache(sourceEnum);
 
         log.info("地图切片与拓扑缓存任务执行完成，source={}, batchNo={}, geoJsonPath={}",
                 sourceEnum.getCode(), batchNo, geoJsonPath);

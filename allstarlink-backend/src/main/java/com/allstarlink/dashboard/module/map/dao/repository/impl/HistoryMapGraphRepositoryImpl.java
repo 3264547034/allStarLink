@@ -33,6 +33,11 @@ public class HistoryMapGraphRepositoryImpl implements HistoryMapGraphRepository 
     }
 
     @Override
+    public List<String> listAvailableBatchNos(MapSourceEnum source, String startBatchNo, String endBatchNo) {
+        return getRequiredStrategy(source).listAvailableBatchNos(startBatchNo, endBatchNo);
+    }
+
+    @Override
     public List<HistoryMapGraphNodeDO> listNodesByNode(MapSourceEnum source, String batchNo, String nodeId, int limit) {
         return getRequiredStrategy(source).listNodesByNode(batchNo, nodeId, limit);
     }

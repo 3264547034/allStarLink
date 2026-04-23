@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 import aiohttp
 
 from ....config.settings import BrandmeisterSourceConfig, NetworkRuntimeConfig
+from ....utils.proxy import resolve_proxy_url
 from ....utils.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -59,18 +60,19 @@ class BrandMeisterRestClient:
 
     async def _get_json(self, path: str) -> Any:
         url = urljoin(self.source_config.api_base_url, path)
-        session = await self._get_session()
 
         for attempt in range(self.network_config.max_retries):
             try:
+                session = await self._get_session()
                 await self._wait_for_request_slot()
-                async with session.get(url) as response:
+                async with session.get(url, proxy=self._proxy_url()) as response:
                     if response.status == 429:
                         logger.warning(
                             "brandmeister.rest: rate limited path=%s cooldown=%ss",
                             path,
                             self.network_config.cooldown_429,
                         )
+                        await self._reset_session()
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
                     response.raise_for_status()
@@ -92,6 +94,14 @@ class BrandMeisterRestClient:
             timeout = aiohttp.ClientTimeout(total=self.source_config.request_timeout_seconds)
             self.session = aiohttp.ClientSession(timeout=timeout)
         return self.session
+
+    async def _reset_session(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    def _proxy_url(self) -> str | None:
+        return resolve_proxy_url(self.network_config)
 
     async def _wait_for_request_slot(self) -> None:
         while not await self.rate_limiter.can_make_request():

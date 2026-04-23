@@ -1,19 +1,14 @@
 package com.allstarlink.dashboard.module.map.support;
 
-import com.allstarlink.dashboard.module.map.dao.mapper.HistoryMapBatchMapper;
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * BrandMeister 地图数据源策略。
  */
 @Component
 public class BrandMeisterMapSourceStrategy implements MapSourceStrategy {
-
-    private final HistoryMapBatchMapper historyMapBatchMapper;
 
     @Value("${map.history.brandmeister.tile-url-pattern:/tiles/brandmeister/{batchNo}/{z}/{x}/{y}.pbf}")
     private String tileUrlPattern;
@@ -36,10 +31,6 @@ public class BrandMeisterMapSourceStrategy implements MapSourceStrategy {
     @Value("${map.history.brandmeister.default-zoom:2}")
     private Integer defaultZoom;
 
-    public BrandMeisterMapSourceStrategy(HistoryMapBatchMapper historyMapBatchMapper) {
-        this.historyMapBatchMapper = historyMapBatchMapper;
-    }
-
     /**
      * 返回当前策略对应的地图数据源。
      *
@@ -48,17 +39,6 @@ public class BrandMeisterMapSourceStrategy implements MapSourceStrategy {
     @Override
     public MapSourceEnum getSource() {
         return MapSourceEnum.BRANDMEISTER;
-    }
-
-    /**
-     * 查询指定日期下可用的 BrandMeister 历史批次。
-     *
-     * @param dateKey 日期前缀，格式 yyyyMMdd
-     * @return 批次号列表
-     */
-    @Override
-    public List<String> listBatchNosByDateKey(String dateKey) {
-        return historyMapBatchMapper.selectBrandMeisterBatchNosByDateKey(dateKey);
     }
 
     /**

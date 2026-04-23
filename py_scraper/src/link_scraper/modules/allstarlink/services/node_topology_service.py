@@ -12,6 +12,7 @@ from ..repositories.node_topology_repository import (
 )
 from ..repositories.node_list_snapshot_repository import NodeListSnapshotRepository
 from .node_topology_fetch_service import NodeTopologyFetchService
+from .node_topology_graph_sync_service import NodeTopologyGraphSyncService
 from .node_topology_parse_service import NodeTopologyParseService
 from .node_topology_worker import NodeTopologyRequestCoordinator, NodeTopologyWorker
 
@@ -22,10 +23,6 @@ class NodeTopologySyncService:
         self.repositories = repositories
 
     async def sync_bundle(self, bundle) -> None:
-        await self.repositories.upsert_primary_graph_node(bundle)
-        await self.repositories.upsert_linked_graph_nodes(bundle)
-        await self.repositories.upsert_topology(bundle)
-        await self.repositories.refresh_linked_graph_nodes(bundle)
         await self.repositories.upsert_dim_nodes(bundle)
 
 
@@ -65,6 +62,15 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     parse_service = NodeTopologyParseService(source_components.mapper)
     sync_service = NodeTopologySyncService(repositories)
     ods_service = NodeTopologyOdsService(repositories)
+    snapshot_repository = NodeListSnapshotRepository(
+        context.redis_client,
+        context.relational_storage_manager,
+    )
+    graph_sync_service = NodeTopologyGraphSyncService(
+        repositories,
+        snapshot_repository,
+        context.redis_client,
+    )
 
     # 1. 使用共享请求协调器统一控制请求启动节奏和并发数。
     # 2. 所有 worker 共享同一个 Redis 队列与同一个全局限流器。
@@ -84,10 +90,8 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
             sync_service=sync_service,
             ods_service=ods_service,
             repositories=repositories,
-            snapshot_repository=NodeListSnapshotRepository(
-                context.redis_client,
-                context.relational_storage_manager,
-            ),
+            snapshot_repository=snapshot_repository,
+            graph_sync_service=graph_sync_service,
             worker_name=f"worker-{index + 1}",
             request_coordinator=request_coordinator,
         )

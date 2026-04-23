@@ -28,6 +28,9 @@ def _counter_value(summary, field: str) -> int:
 class ArednOnlineSnapshotRepository:
     """负责 AREDN 在线快照的 MySQL 与 Neo4j 持久化。"""
 
+    GRAPH_NODE_BATCH_SIZE = 500
+    GRAPH_LINK_BATCH_SIZE = 1000
+
     def __init__(
         self,
         mysql_manager: "RelationalStorageManager",
@@ -94,10 +97,10 @@ class ArednOnlineSnapshotRepository:
                     """
                     INSERT INTO ods_aredn_node_online_details
                     (name, callsign, node_details, tunnels, lat, lon, mlat, mlon,
-                     gridsquare, meshrf, sysinfo, interfaces, link_info, lastseen, firstseen, batch_no)
+                     gridsquare, meshrf, sysinfo, interfaces, link_info, connection_info, lastseen, firstseen, batch_no)
                     VALUES
                     (:name, :callsign, :node_details, :tunnels, :lat, :lon, :mlat, :mlon,
-                     :gridsquare, :meshrf, :sysinfo, :interfaces, :link_info, :lastseen, :firstseen, :batch_no)
+                     :gridsquare, :meshrf, :sysinfo, :interfaces, :link_info, :connection_info, :lastseen, :firstseen, :batch_no)
                     """,
                     {
                         "name": record.name,
@@ -113,6 +116,11 @@ class ArednOnlineSnapshotRepository:
                         "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True),
                         "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
                         "link_info": json.dumps(record.link_info, ensure_ascii=True),
+                        "connection_info": (
+                            json.dumps(record.connection_info, ensure_ascii=True)
+                            if record.connection_info
+                            else None
+                        ),
                         "lastseen": record.lastseen,
                         "firstseen": record.firstseen,
                         "batch_no": record.batch_no,
@@ -243,7 +251,10 @@ class ArednOnlineSnapshotRepository:
         link_records: list[ArednGraphLinkRecord],
     ) -> None:
         if node_records:
-            node_summary = await self.neo4j_manager.execute_write(
+            nodes_created = 0
+            properties_set = 0
+            for batch in self._chunks(node_records, self.GRAPH_NODE_BATCH_SIZE):
+                node_summary = await self.neo4j_manager.execute_write(
                 """
                 UNWIND $nodes AS node
                 MERGE (n:Node {unique_id: node.unique_id})
@@ -262,32 +273,34 @@ class ArednOnlineSnapshotRepository:
                     n.create_time = node.create_time,
                     n.update_time = node.update_time
                 """,
-                nodes=[
-                    {
-                        "unique_id": record.unique_id,
-                        "active": record.active,
-                        "batch_no": record.batch_no,
-                        "callsign": record.callsign,
-                        "name": record.name,
-                        "connections": record.connections,
-                        "continent": record.continent,
-                        "country": record.country,
-                        "city": record.city,
-                        "lat": record.lat,
-                        "lon": record.lon,
-                        "node_type": record.node_type,
-                        "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
-                        "create_time": record.create_time,
-                        "update_time": record.update_time,
-                    }
-                    for record in node_records
-                ],
-            )
+                    nodes=[
+                        {
+                            "unique_id": record.unique_id,
+                            "active": record.active,
+                            "batch_no": record.batch_no,
+                            "callsign": record.callsign,
+                            "name": record.name,
+                            "connections": record.connections,
+                            "continent": record.continent,
+                            "country": record.country,
+                            "city": record.city,
+                            "lat": record.lat,
+                            "lon": record.lon,
+                            "node_type": record.node_type,
+                            "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
+                            "create_time": record.create_time,
+                            "update_time": record.update_time,
+                        }
+                        for record in batch
+                    ],
+                )
+                nodes_created += _counter_value(node_summary, "nodes_created")
+                properties_set += _counter_value(node_summary, "properties_set")
             logger.info(
                 "aredn.online_snapshot: Neo4j 节点同步完成 input=%s nodes_created=%s properties_set=%s",
                 len(node_records),
-                _counter_value(node_summary, "nodes_created"),
-                _counter_value(node_summary, "properties_set"),
+                nodes_created,
+                properties_set,
             )
 
         if link_records:
@@ -301,15 +314,17 @@ class ArednOnlineSnapshotRepository:
                     for record in link_records
                 }
             )
-            existing_nodes = await self.neo4j_manager.execute_read(
-                """
-                UNWIND $unique_ids AS unique_id
-                MATCH (n:Node {unique_id: unique_id})
-                RETURN unique_id
-                """,
-                unique_ids=unique_ids,
-            )
-            existing_unique_ids = {record["unique_id"] for record in existing_nodes}
+            existing_unique_ids: set[str] = set()
+            for batch in self._chunks(unique_ids, self.GRAPH_NODE_BATCH_SIZE):
+                existing_nodes = await self.neo4j_manager.execute_read(
+                    """
+                    UNWIND $unique_ids AS unique_id
+                    MATCH (n:Node {unique_id: unique_id})
+                    RETURN unique_id
+                    """,
+                    unique_ids=batch,
+                )
+                existing_unique_ids.update(record["unique_id"] for record in existing_nodes)
             valid_links: list[ArednGraphLinkRecord] = []
             missing_src: list[str] = []
             missing_dst: list[str] = []
@@ -336,32 +351,42 @@ class ArednOnlineSnapshotRepository:
                 logger.warning("aredn.online_snapshot: Neo4j 关系同步跳过，所有关系端点均未命中")
                 return
 
-            link_summary = await self.neo4j_manager.execute_write(
-                """
-                UNWIND $links AS link
-                MATCH (src:Node {unique_id: link.src_unique_id})
-                MATCH (dst:Node {unique_id: link.dst_unique_id})
-                MERGE (src)-[r:CONNECTED_TO]->(dst)
-                SET r.batch_no = link.batch_no,
-                    r.linkType = link.link_type,
-                    r.create_time = link.create_time,
-                    r.update_time = link.update_time
-                """,
-                links=[
-                    {
-                        "src_unique_id": record.src_unique_id,
-                        "dst_unique_id": record.dst_unique_id,
-                        "batch_no": record.batch_no,
-                        "link_type": record.link_type,
-                        "create_time": record.create_time,
-                        "update_time": record.update_time,
-                    }
-                    for record in valid_links
-                ],
-            )
+            relationships_created = 0
+            relationship_properties_set = 0
+            for batch in self._chunks(valid_links, self.GRAPH_LINK_BATCH_SIZE):
+                link_summary = await self.neo4j_manager.execute_write(
+                    """
+                    UNWIND $links AS link
+                    MATCH (src:Node {unique_id: link.src_unique_id})
+                    MATCH (dst:Node {unique_id: link.dst_unique_id})
+                    MERGE (src)-[r:CONNECTED_TO]->(dst)
+                    SET r.batch_no = link.batch_no,
+                        r.linkType = link.link_type,
+                        r.create_time = link.create_time,
+                        r.update_time = link.update_time
+                    """,
+                    links=[
+                        {
+                            "src_unique_id": record.src_unique_id,
+                            "dst_unique_id": record.dst_unique_id,
+                            "batch_no": record.batch_no,
+                            "link_type": record.link_type,
+                            "create_time": record.create_time,
+                            "update_time": record.update_time,
+                        }
+                        for record in batch
+                    ],
+                )
+                relationships_created += _counter_value(link_summary, "relationships_created")
+                relationship_properties_set += _counter_value(link_summary, "properties_set")
             logger.info(
                 "aredn.online_snapshot: Neo4j 关系同步完成 input=%s relationships_created=%s properties_set=%s",
                 len(valid_links),
-                _counter_value(link_summary, "relationships_created"),
-                _counter_value(link_summary, "properties_set"),
+                relationships_created,
+                relationship_properties_set,
             )
+
+    @staticmethod
+    def _chunks(items, batch_size: int):
+        for index in range(0, len(items), batch_size):
+            yield items[index:index + batch_size]

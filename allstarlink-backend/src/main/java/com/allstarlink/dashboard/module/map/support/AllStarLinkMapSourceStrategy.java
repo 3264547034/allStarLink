@@ -1,19 +1,14 @@
 package com.allstarlink.dashboard.module.map.support;
 
-import com.allstarlink.dashboard.module.map.dao.mapper.HistoryMapBatchMapper;
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * AllStarLink 地图数据源策略。
  */
 @Component
 public class AllStarLinkMapSourceStrategy implements MapSourceStrategy {
-
-    private final HistoryMapBatchMapper historyMapBatchMapper;
 
     @Value("${map.history.allstarlink.tile-url-pattern:/tiles/allstarlink/{batchNo}/{z}/{x}/{y}.pbf}")
     private String tileUrlPattern;
@@ -36,18 +31,9 @@ public class AllStarLinkMapSourceStrategy implements MapSourceStrategy {
     @Value("${map.history.allstarlink.default-zoom:2}")
     private Integer defaultZoom;
 
-    public AllStarLinkMapSourceStrategy(HistoryMapBatchMapper historyMapBatchMapper) {
-        this.historyMapBatchMapper = historyMapBatchMapper;
-    }
-
     @Override
     public MapSourceEnum getSource() {
         return MapSourceEnum.ALLSTARLINK;
-    }
-
-    @Override
-    public List<String> listBatchNosByDateKey(String dateKey) {
-        return historyMapBatchMapper.selectAllStarLinkBatchNosByDateKey(dateKey);
     }
 
     @Override

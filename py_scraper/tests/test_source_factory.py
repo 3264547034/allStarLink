@@ -80,6 +80,50 @@ class TestSourceFactory(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
+    def test_allstarlink_429_cooldown_defaults_to_30_seconds(self) -> None:
+        originals = {
+            "ALLSTARLINK_COOLDOWN_429": os.environ.get("ALLSTARLINK_COOLDOWN_429"),
+            "COOLDOWN_429": os.environ.get("COOLDOWN_429"),
+        }
+        try:
+            os.environ.pop("ALLSTARLINK_COOLDOWN_429", None)
+            os.environ.pop("COOLDOWN_429", None)
+
+            settings = Settings.load()
+
+            self.assertEqual(settings.allstarlink.network.cooldown_429, 30)
+            self.assertEqual(settings.network.cooldown_429, 60)
+        finally:
+            for key, value in originals.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    def test_settings_proxy_defaults_to_disabled(self) -> None:
+        originals = {
+            "SCRAPER_PROXY_URL": os.environ.get("SCRAPER_PROXY_URL"),
+            "SCRAPER_PROXY_ENABLED": os.environ.get("SCRAPER_PROXY_ENABLED"),
+            "ALLSTARLINK_PROXY_URL": os.environ.get("ALLSTARLINK_PROXY_URL"),
+            "ALLSTARLINK_PROXY_ENABLED": os.environ.get("ALLSTARLINK_PROXY_ENABLED"),
+        }
+        try:
+            for key in originals:
+                os.environ.pop(key, None)
+
+            settings = Settings.load()
+
+            self.assertFalse(settings.network.proxy_enabled)
+            self.assertEqual(settings.network.proxy_url, "http://47.99.202.22:7890")
+            self.assertFalse(settings.allstarlink.network.proxy_enabled)
+            self.assertEqual(settings.allstarlink.network.proxy_url, "http://47.99.202.22:7890")
+        finally:
+            for key, value in originals.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     def test_settings_reads_enabled_modules_from_env(self) -> None:
         original = os.environ.get("ENABLED_MODULES")
         os.environ["ENABLED_MODULES"] = "allstarlink,aredn"

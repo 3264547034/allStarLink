@@ -2,9 +2,6 @@
   <div class="dashboard">
     <div class="page-header">
       <h1>全球无线电节点洞察平台</h1>
-      <p class="header-description">
-        首页先聚焦 AllStarLink 历史地图与全局概览，节点查询、统计和后续拓扑分析逐步补齐。
-      </p>
     </div>
 
     <div class="overview-cards">
@@ -68,9 +65,6 @@
         <template #header>
           <span>节点查询入口</span>
         </template>
-        <p class="entry-text">
-          当前首页先提供历史地图与基础概览，完整节点筛选、详情与统计能力仍然保留在节点页面中。
-        </p>
         <router-link to="/nodes" class="entry-link">进入节点查询</router-link>
       </el-card>
     </div>
@@ -169,11 +163,6 @@ onMounted(() => {
   color: var(--text-primary);
 }
 
-.header-description {
-  margin: 0;
-  color: #606266;
-}
-
 .overview-cards {
   margin-bottom: 24px;
 }
@@ -234,14 +223,8 @@ onMounted(() => {
   line-height: 1.5;
 }
 
-.entry-section .entry-text {
-  color: #606266;
-  line-height: 1.7;
-}
-
 .entry-link {
   display: inline-block;
-  margin-top: 12px;
   color: var(--primary-color);
   text-decoration: none;
   font-weight: 600;

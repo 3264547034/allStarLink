@@ -1,19 +1,14 @@
 package com.allstarlink.dashboard.module.map.support;
 
-import com.allstarlink.dashboard.module.map.dao.mapper.HistoryMapBatchMapper;
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * AREDN 地图数据源策略。
  */
 @Component
 public class ArednMapSourceStrategy implements MapSourceStrategy {
-
-    private final HistoryMapBatchMapper historyMapBatchMapper;
 
     @Value("${map.history.aredn.tile-url-pattern:/tiles/aredn/{batchNo}/{z}/{x}/{y}.pbf}")
     private String tileUrlPattern;
@@ -36,18 +31,9 @@ public class ArednMapSourceStrategy implements MapSourceStrategy {
     @Value("${map.history.aredn.default-zoom:4}")
     private Integer defaultZoom;
 
-    public ArednMapSourceStrategy(HistoryMapBatchMapper historyMapBatchMapper) {
-        this.historyMapBatchMapper = historyMapBatchMapper;
-    }
-
     @Override
     public MapSourceEnum getSource() {
         return MapSourceEnum.AREDN;
-    }
-
-    @Override
-    public List<String> listBatchNosByDateKey(String dateKey) {
-        return historyMapBatchMapper.selectArednBatchNosByDateKey(dateKey);
     }
 
     @Override

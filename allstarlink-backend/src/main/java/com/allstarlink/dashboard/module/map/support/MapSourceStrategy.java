@@ -2,8 +2,6 @@ package com.allstarlink.dashboard.module.map.support;
 
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 
-import java.util.List;
-
 /**
  * 地图数据源总策略接口。
  */
@@ -15,14 +13,6 @@ public interface MapSourceStrategy {
      * @return 数据源枚举
      */
     MapSourceEnum getSource();
-
-    /**
-     * 查询指定日期下可用的小时批次。
-     *
-     * @param dateKey 日期前缀，格式 yyyyMMdd
-     * @return 批次号列表
-     */
-    List<String> listBatchNosByDateKey(String dateKey);
 
     /**
      * 构建指定批次的瓦片地址。

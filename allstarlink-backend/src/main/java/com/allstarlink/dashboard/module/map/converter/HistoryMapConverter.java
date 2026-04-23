@@ -27,6 +27,11 @@ public class HistoryMapConverter {
                 : batchNo);
         response.setHasPoints(Boolean.TRUE);
         response.setHasEdges(Boolean.TRUE);
+        response.setHasNeo4jData(Boolean.TRUE);
+        response.setHasLocalTile(Boolean.TRUE);
+        response.setStatus("GENERATED");
+        response.setStatusText("已生成");
+        response.setSelectable(Boolean.TRUE);
         return response;
     }
 
