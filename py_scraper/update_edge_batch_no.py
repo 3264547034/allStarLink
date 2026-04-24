@@ -8,7 +8,7 @@ import asyncio
 from neo4j import AsyncGraphDatabase
 
 # Neo4j连接配置
-NEO4J_URI = "bolt://47.99.202.22:7687"
+NEO4J_URI = "bolt://8.136.185.180:7687"
 NEO4J_USER = "neo4j"
 NEO4J_PASSWORD = "0595"
 TARGET_BATCH_NO = "2026031008000003"

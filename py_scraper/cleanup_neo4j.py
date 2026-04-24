@@ -169,7 +169,7 @@ async def main():
     """主函数"""
     # Neo4j配置
     NEO4J_CONFIG = {
-        'uri': 'bolt://47.99.202.22:7687',
+        'uri': 'bolt://8.136.185.180:7687',
         'user': 'neo4j',
         'password': '0595'  # 请修改为实际密码
     }
