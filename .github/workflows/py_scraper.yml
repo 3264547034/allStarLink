@@ -17,8 +17,8 @@ env:
   DOCKERFILE: py_scraper/src/dockerfile
   CONTAINER_NAME: py-scraper
   DEPLOY_ENV_FILE: /opt/py_scraper/production.env
-  DEPLOY_NETWORK: link-scraper-net
-  REPO_ENV_FILE: py_scraper/deploy/production.env
+  REPO_PROD_ENV_FILE: py_scraper/deploy/production.env
+  REPO_TEST_ENV_FILE: py_scraper/deploy/test.env
 
 jobs:
   test:
@@ -138,7 +138,7 @@ jobs:
           port: ${{ secrets.ALIYUN_SERVER_PORT }}
           username: ${{ secrets.ALIYUN_SERVER_USERNAME }}
           password: ${{ secrets.ALIYUN_SERVER_PASSWORD }}
-          source: ${{ env.REPO_ENV_FILE }}
+          source: ${{ env.REPO_PROD_ENV_FILE }}
           target: /opt/py_scraper
           strip_components: 2
 
@@ -152,13 +152,12 @@ jobs:
           ACR_PASSWORD: ${{ secrets.ALIYUN_ACR_PASSWORD }}
           CONTAINER_NAME: ${{ env.CONTAINER_NAME }}
           DEPLOY_ENV_FILE: ${{ env.DEPLOY_ENV_FILE }}
-          DEPLOY_NETWORK: ${{ env.DEPLOY_NETWORK }}
         with:
           host: ${{ secrets.ALIYUN_SERVER_HOST }}
           port: ${{ secrets.ALIYUN_SERVER_PORT }}
           username: ${{ secrets.ALIYUN_SERVER_USERNAME }}
           password: ${{ secrets.ALIYUN_SERVER_PASSWORD }}
-          envs: IMAGE,IMAGE_TAG,ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,CONTAINER_NAME,DEPLOY_ENV_FILE,DEPLOY_NETWORK
+          envs: IMAGE,IMAGE_TAG,ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,CONTAINER_NAME,DEPLOY_ENV_FILE
           script: |
             set -e
             set -u
@@ -174,13 +173,6 @@ jobs:
             printf '%s' "${ACR_PASSWORD}" | docker login "${ACR_REGISTRY}" -u "${ACR_USERNAME}" --password-stdin
             docker pull "${IMAGE}:${IMAGE_TAG}"
             docker tag "${IMAGE}:${IMAGE_TAG}" "${IMAGE}:current"
-            docker network create "${DEPLOY_NETWORK}" >/dev/null 2>&1 || true
-
-            for dep in mysql57 redis-asl neo4j; do
-              if docker ps -a --format '{{.Names}}' | grep -Eq "^${dep}$"; then
-                docker network connect "${DEPLOY_NETWORK}" "${dep}" >/dev/null 2>&1 || true
-              fi
-            done
 
             if docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}$"; then
               docker stop "${CONTAINER_NAME}" || true
@@ -190,7 +182,7 @@ jobs:
             docker run -d \
               --name "${CONTAINER_NAME}" \
               --restart unless-stopped \
-              --network "${DEPLOY_NETWORK}" \
+              --network host \
               --env-file "${DEPLOY_ENV_FILE}" \
               "${IMAGE}:${IMAGE_TAG}"
 
