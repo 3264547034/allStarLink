@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Session;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -33,7 +34,8 @@ public class BrandMeisterHistoryMapGraphQueryStrategy extends AbstractHistoryMap
 
     private static final String TG_PREFIX = "tg:";
 
-    private final Driver neo4jDriver;
+    @Autowired(required = false)
+    private Driver neo4jDriver;
 
     @Override
     public MapSourceEnum getSource() {
