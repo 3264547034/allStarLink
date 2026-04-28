@@ -1,5 +1,6 @@
 package com.allstarlink.dashboard.module.dataSource.JdbcQuery.executor;
 
+import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.JdbcQueryContext;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryColumn;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryRequest;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
@@ -26,12 +27,8 @@ import java.util.Map;
 @Component
 public class MysqlJdbcQueryExecutor extends AbstractJdbcQueryExecutor {
 
-    private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
-
-    public MysqlJdbcQueryExecutor(NamedParameterJdbcTemplate namedParameterJdbcTemplate,
-                                  SqlSafetyValidator sqlSafetyValidator) {
+    public MysqlJdbcQueryExecutor(SqlSafetyValidator sqlSafetyValidator) {
         super(sqlSafetyValidator);
-        this.namedParameterJdbcTemplate = namedParameterJdbcTemplate;
     }
 
     @Override
@@ -40,14 +37,15 @@ public class MysqlJdbcQueryExecutor extends AbstractJdbcQueryExecutor {
     }
 
     @Override
-    protected QueryResult doExecute(QueryRequest request) {
+    protected QueryResult doExecute(QueryRequest request, JdbcQueryContext context) {
         // 1. 先准备统一结果对象和列定义容器，供后续结果集映射复用。
         QueryResult queryResult = new QueryResult();
         List<QueryColumn> columns = new ArrayList<QueryColumn>();
         String executableSql = buildExecutableSql(request);
+        NamedParameterJdbcTemplate jdbcTemplate = context.getJdbcTemplate();
 
-        // 2. 使用命名参数模板执行 SQL，并在遍历结果集时同步提取列元信息和行数据。
-        List<Map<String, Object>> rows = namedParameterJdbcTemplate.query(
+        // 2. 使用目标数据源查询模板执行 SQL，并在遍历结果集时同步提取列元信息和行数据。
+        List<Map<String, Object>> rows = jdbcTemplate.query(
                 executableSql,
                 buildExecutableParams(request),
                 new QueryResultSetExtractor(columns)

@@ -1,9 +1,10 @@
 package com.allstarlink.dashboard.module.dataSource.JdbcQuery.service;
 
+import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.JdbcQueryContext;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryRequest;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.factory.JdbcQueryExecutorFactory;
-import com.allstarlink.dashboard.module.meta.enums.EngineType;
+import com.allstarlink.dashboard.module.dataSource.JdbcQuery.support.JdbcQueryContextResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -20,22 +21,34 @@ public class JdbcQueryServiceImpl implements JdbcQueryService {
 
     private final JdbcQueryExecutorFactory jdbcQueryExecutorFactory;
 
+    private final JdbcQueryContextResolver jdbcQueryContextResolver;
+
     @Override
     public QueryResult execute(QueryRequest request) {
-        return jdbcQueryExecutorFactory.getExecutor(request.getEngineType()).execute(request);
+        // 1. 先根据 schemaId 解析真实数据源上下文，获取引擎类型和目标查询模板。
+        JdbcQueryContext context = jdbcQueryContextResolver.resolve(request);
+
+        // 2. 再将解析得到的引擎类型回填到请求对象，统一交给执行器工厂进行路由。
+        request.setEngineType(context.getEngineType());
+
+        // 3. 最后委派具体执行器完成查询，保持服务层入口统一。
+        return jdbcQueryExecutorFactory.getExecutor(context.getEngineType()).execute(request, context);
     }
 
     @Override
-    public QueryResult execute(EngineType engineType, String sql) {
-        return execute(engineType, sql, null);
+    public QueryResult execute(Long schemaId, String sql) {
+        return execute(schemaId, sql, null);
     }
 
     @Override
-    public QueryResult execute(EngineType engineType, String sql, Map<String, Object> params) {
+    public QueryResult execute(Long schemaId, String sql, Map<String, Object> params) {
+        // 1. 先按统一请求对象封装调用参数，避免重载入口各自维护独立逻辑。
         QueryRequest request = new QueryRequest();
-        request.setEngineType(engineType);
+        request.setSchemaId(schemaId);
         request.setSql(sql);
         request.setParams(params);
+
+        // 2. 再统一收敛到主执行入口，复用上下文解析和执行器路由逻辑。
         return execute(request);
     }
 }

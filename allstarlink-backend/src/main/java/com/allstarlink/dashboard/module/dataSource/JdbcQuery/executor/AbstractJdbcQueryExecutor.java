@@ -1,6 +1,7 @@
 package com.allstarlink.dashboard.module.dataSource.JdbcQuery.executor;
 
 import com.allstarlink.dashboard.framework.exception.BusinessException;
+import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.JdbcQueryContext;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryRequest;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.util.JdbcQueryErrorCode;
@@ -25,13 +26,13 @@ public abstract class AbstractJdbcQueryExecutor implements JdbcQueryExecutor {
     }
 
     @Override
-    public QueryResult execute(QueryRequest request) {
-        // 1. 先校验请求对象和 SQL 基础合法性，避免无效请求进入具体执行流程。
-        validateRequest(request);
+    public QueryResult execute(QueryRequest request, JdbcQueryContext context) {
+        // 1. 先校验请求对象、查询上下文和 SQL 基础合法性，避免无效请求进入具体执行流程。
+        validateRequest(request, context);
         sqlSafetyValidator.validate(request.getSql());
         try {
             // 2. 委派子类执行具体数据源查询，并统一补齐结果默认值。
-            QueryResult result = doExecute(request);
+            QueryResult result = doExecute(request, context);
             if (result.getRows() == null) {
                 result.setRows(Collections.emptyList());
             }
@@ -64,17 +65,20 @@ public abstract class AbstractJdbcQueryExecutor implements JdbcQueryExecutor {
         return request.getParams();
     }
 
-    protected abstract QueryResult doExecute(QueryRequest request);
+    protected abstract QueryResult doExecute(QueryRequest request, JdbcQueryContext context);
 
-    private void validateRequest(QueryRequest request) {
+    private void validateRequest(QueryRequest request, JdbcQueryContext context) {
         // 1. 请求对象不能为空。
         if (request == null) {
             throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "查询请求不能为空");
         }
 
-        // 2. 执行器路由依赖引擎类型，必须在入口处明确指定。
-        if (request.getEngineType() == null) {
-            throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "查询引擎不能为空");
+        // 2. 元数据源 ID 和查询上下文不能为空，确保执行前已经完成目标数据源解析。
+        if (request.getSchemaId() == null) {
+            throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "schemaId 不能为空");
+        }
+        if (context == null || context.getEngineType() == null || context.getJdbcTemplate() == null) {
+            throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "查询上下文不完整");
         }
 
         // 3. 分页参数必须成对出现，且取值需要满足基本约束。

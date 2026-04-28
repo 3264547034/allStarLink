@@ -5,7 +5,6 @@ import com.allstarlink.dashboard.module.meta.model.dto.MysqlFieldMetaDto;
 import com.allstarlink.dashboard.module.meta.model.dto.MysqlSchemaSnapshotDto;
 import com.allstarlink.dashboard.module.meta.model.dto.MysqlTableMetaDto;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaSchemaDO;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -35,7 +34,7 @@ public class MysqlMetaCollector {
             + "is_nullable, column_key from information_schema.columns where table_schema = ? "
             + "order by table_name asc, ordinal_position asc";
 
-    private final ObjectMapper objectMapper;
+    private final MetaSchemaJdbcSupport metaSchemaJdbcSupport;
 
     /**
      * 采集指定元数据源的结构快照。
@@ -45,13 +44,15 @@ public class MysqlMetaCollector {
      */
     public MysqlSchemaSnapshotDto collect(MetaSchemaDO schema) {
         // 1. 先解析外部数据源连接配置，准备后续 JDBC 采集参数。
-        MetaSchemaConfigDto config = parseConfig(schema.getConf());
+        MetaSchemaConfigDto config = metaSchemaJdbcSupport.parseConfig(schema.getConf());
         List<MysqlTableMetaDto> tables = new ArrayList<MysqlTableMetaDto>();
         Map<String, List<MysqlFieldMetaDto>> fieldsByTableName = new LinkedHashMap<String, List<MysqlFieldMetaDto>>();
 
         // 2. 建立目标 MySQL 连接，并分别采集表结构和字段结构。
-        try (Connection connection = DriverManager.getConnection(buildJdbcUrl(schema.getName(), config),
-                config.getUsername(), config.getPassword())) {
+        try (Connection connection = DriverManager.getConnection(
+                metaSchemaJdbcSupport.buildMysqlJdbcUrl(schema.getName(), config),
+                config.getUsername(),
+                config.getPassword())) {
             collectTables(connection, schema.getName(), tables);
             collectFields(connection, schema.getName(), fieldsByTableName);
         } catch (SQLException exception) {
@@ -63,52 +64,6 @@ public class MysqlMetaCollector {
         snapshot.setTables(tables);
         snapshot.setFieldsByTableName(fieldsByTableName);
         return snapshot;
-    }
-
-    /**
-     * 解析元数据源连接配置。
-     *
-     * @param conf 配置 JSON
-     * @return 连接配置对象
-     */
-    private MetaSchemaConfigDto parseConfig(String conf) {
-        try {
-            return objectMapper.readValue(conf, MetaSchemaConfigDto.class);
-        } catch (Exception exception) {
-            throw new IllegalStateException("Failed to parse meta schema config", exception);
-        }
-    }
-
-    /**
-     * 构建 JDBC 连接地址。
-     *
-     * @param schemaName 目标库名
-     * @param config 连接配置
-     * @return JDBC 地址
-     */
-    private String buildJdbcUrl(String schemaName, MetaSchemaConfigDto config) {
-        // 1. 先拼接项目统一使用的基础连接参数。
-        StringBuilder builder = new StringBuilder("jdbc:mysql://")
-                .append(config.getHost())
-                .append(":")
-                .append(config.getPort())
-                .append("/")
-                .append(schemaName)
-                .append("?useSSL=false")
-                .append("&allowPublicKeyRetrieval=true")
-                .append("&serverTimezone=UTC")
-                .append("&characterEncoding=utf8");
-
-        // 2. 再追加元数据源里声明的扩展连接参数。
-        if (config.getParams() != null) {
-            for (Map.Entry<String, Object> entry : config.getParams().entrySet()) {
-                builder.append("&")
-                        .append(entry.getKey())
-                        .append("=")
-                        .append(entry.getValue());
-            }
-        }
-        return builder.toString();
     }
 
     /**
@@ -173,7 +128,7 @@ public class MysqlMetaCollector {
     }
 
     /**
-     * 读取可空整数字段。
+     * 读取可空整数数字段。
      *
      * @param resultSet 结果集
      * @param columnName 列名
@@ -186,7 +141,7 @@ public class MysqlMetaCollector {
     }
 
     /**
-     * 读取可空长整数字段。
+     * 读取可空长整数数字段。
      *
      * @param resultSet 结果集
      * @param columnName 列名

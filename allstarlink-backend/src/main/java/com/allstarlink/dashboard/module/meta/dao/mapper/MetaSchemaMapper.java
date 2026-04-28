@@ -26,7 +26,7 @@ public interface MetaSchemaMapper {
             "select",
             " id,",
             " name,",
-            " type,",
+            " engine,",
             " name_zh as nameZh,",
             " conf,",
             " status,",

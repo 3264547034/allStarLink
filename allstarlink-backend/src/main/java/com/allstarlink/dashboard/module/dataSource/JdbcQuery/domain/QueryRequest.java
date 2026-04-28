@@ -15,6 +15,8 @@ public class QueryRequest {
 
     /**
      * 查询引擎类型。
+     *
+     * <p>该字段由服务层根据元数据源配置自动回填，调用方无需主动设置。</p>
      */
     private EngineType engineType;
 
@@ -37,9 +39,9 @@ public class QueryRequest {
      * 每页大小，可为空。
      */
     private Integer pageSize;
-    
+
     /**
-     * 数据源ID
-     **/
+     * 元数据源 ID。
+     */
     private Long schemaId;
 }

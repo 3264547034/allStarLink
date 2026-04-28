@@ -51,7 +51,7 @@ public class MetaSyncServiceImpl implements MetaSyncService {
             throw new BusinessException(BaseErrorCode.NOT_FOUND, "Meta schema not found: id=" + schemaId);
         }
         if (!EngineType.MYSQL.name().equalsIgnoreCase(schema.getEngine())) {
-            throw new BusinessException(BaseErrorCode.CLIENT_ERROR, "Unsupported meta schema type: " + schema.getEngine());
+            throw new BusinessException(BaseErrorCode.CLIENT_ERROR, "Unsupported meta schema engine: " + schema.getEngine());
         }
 
         // 2. 先写入运行中状态，再执行全量同步。
