@@ -17,6 +17,7 @@ public class MetaTableDO {
     private Long id;
     private Long schemaId;
     private String name;
+    private String nameZh;
     private String tableComment;
     private Long storageSize;
     private String description;

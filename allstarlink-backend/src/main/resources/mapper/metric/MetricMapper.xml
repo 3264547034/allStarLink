@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.allstarlink.dashboard.module.metric.dao.mapper.MetricMapper">
+
+    <resultMap id="MetricResultMap" type="com.allstarlink.dashboard.module.metric.model.entity.MetricDO">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="name_zh" property="nameZh"/>
+        <result column="schema_id" property="schemaId"/>
+        <result column="table_ids" property="tableIds"/>
+        <result column="table_name" property="tableName"/>
+        <result column="type" property="type"/>
+        <result column="sql_conf" property="sqlConf"/>
+        <result column="measure_type" property="measureType"/>
+        <result column="parent_ids" property="parentIds"/>
+        <result column="expression" property="expression"/>
+        <result column="field_ids" property="fieldIds"/>
+        <result column="filter_config" property="filterConfig"/>
+        <result column="date_condition" property="dateCondition"/>
+        <result column="has_date_condition" property="hasDateCondition"/>
+        <result column="description" property="description"/>
+        <result column="status" property="status"/>
+        <result column="del_flag" property="delFlag"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="BaseColumnList">
+        id, name, name_zh, schema_id, table_ids, table_name, type, sql_conf, measure_type, parent_ids,
+        expression, field_ids, filter_config, date_condition, has_date_condition, description, status,
+        del_flag, create_time, update_time
+    </sql>
+
+    <select id="selectById" resultMap="MetricResultMap">
+        select <include refid="BaseColumnList"/>
+        from metric
+        where id = #{id}
+        limit 1
+    </select>
+
+    <select id="selectByIds" resultMap="MetricResultMap">
+        select <include refid="BaseColumnList"/>
+        from metric
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="countByRequest" resultType="long">
+        select count(1)
+        from metric
+        <where>
+            del_flag = 0
+            <if test="request.schemaId != null">
+                and schema_id = #{request.schemaId}
+            </if>
+            <if test="request.type != null and request.type != ''">
+                and type = #{request.type}
+            </if>
+            <if test="request.status != null">
+                and status = #{request.status}
+            </if>
+            <if test="request.keyword != null and request.keyword != ''">
+                and (
+                    lower(name) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(name_zh, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(table_name, '')) like concat('%', lower(#{request.keyword}), '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="selectPageByRequest" resultMap="MetricResultMap">
+        select <include refid="BaseColumnList"/>
+        from metric
+        <where>
+            del_flag = 0
+            <if test="request.schemaId != null">
+                and schema_id = #{request.schemaId}
+            </if>
+            <if test="request.type != null and request.type != ''">
+                and type = #{request.type}
+            </if>
+            <if test="request.status != null">
+                and status = #{request.status}
+            </if>
+            <if test="request.keyword != null and request.keyword != ''">
+                and (
+                    lower(name) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(name_zh, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(table_name, '')) like concat('%', lower(#{request.keyword}), '%')
+                )
+            </if>
+        </where>
+        order by update_time desc, id desc
+        limit #{request.pageSize} offset #{request.offset}
+    </select>
+
+    <insert id="insert" parameterType="com.allstarlink.dashboard.module.metric.model.entity.MetricDO" useGeneratedKeys="true" keyProperty="id">
+        insert into metric(
+            name, name_zh, schema_id, table_ids, table_name, type, sql_conf, measure_type, parent_ids, expression,
+            field_ids, filter_config, date_condition, has_date_condition, description, status, del_flag
+        ) values (
+            #{name}, #{nameZh}, #{schemaId}, #{tableIds}, #{tableName}, #{type}, #{sqlConf}, #{measureType}, #{parentIds}, #{expression},
+            #{fieldIds}, #{filterConfig}, #{dateCondition}, #{hasDateCondition}, #{description}, #{status}, #{delFlag}
+        )
+    </insert>
+
+    <update id="updateById" parameterType="com.allstarlink.dashboard.module.metric.model.entity.MetricDO">
+        update metric
+        set name = #{name},
+            name_zh = #{nameZh},
+            schema_id = #{schemaId},
+            table_ids = #{tableIds},
+            table_name = #{tableName},
+            type = #{type},
+            sql_conf = #{sqlConf},
+            measure_type = #{measureType},
+            parent_ids = #{parentIds},
+            expression = #{expression},
+            field_ids = #{fieldIds},
+            filter_config = #{filterConfig},
+            date_condition = #{dateCondition},
+            has_date_condition = #{hasDateCondition},
+            description = #{description},
+            status = #{status},
+            del_flag = #{delFlag}
+        where id = #{id}
+    </update>
+
+    <update id="logicDeleteById">
+        update metric
+        set del_flag = 1
+        where id = #{id}
+          and del_flag = 0
+    </update>
+
+</mapper>
