@@ -4,17 +4,14 @@
       <div class="side-nav-header">
         <p class="eyebrow">Metric Workspace</p>
         <h1>指标工作台</h1>
-        <span>管理指标定义、指标卡与分析结果</span>
       </div>
 
       <nav class="side-nav-menu">
         <router-link to="/metrics/definitions" class="side-link" active-class="active">
           <strong>指标模块</strong>
-          <span>指标定义列表、删改和分析入口</span>
         </router-link>
         <router-link to="/metrics/cards" class="side-link" active-class="active">
           <strong>指标卡模块</strong>
-          <span>保存后的分析视图与默认配置</span>
         </router-link>
       </nav>
     </aside>

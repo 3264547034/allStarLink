@@ -7,6 +7,7 @@ import com.allstarlink.dashboard.module.meta.dao.mapper.MetaSchemaMapper;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaTableMapper;
 import com.allstarlink.dashboard.module.meta.enums.DelFlagEnum;
 import com.allstarlink.dashboard.module.meta.enums.EngineType;
+import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.enums.MetaSyncStatusEnum;
 import com.allstarlink.dashboard.module.meta.model.dto.MysqlFieldMetaDto;
 import com.allstarlink.dashboard.module.meta.model.dto.MysqlSchemaSnapshotDto;
@@ -106,6 +107,7 @@ public class MetaSyncServiceImpl implements MetaSyncService {
                 table.setName(tableMeta.getTableName());
                 table.setTableComment(tableMeta.getTableComment());
                 table.setStorageSize(tableMeta.getStorageSize());
+                table.setStatus(MetaStatusEnum.ENABLED.code());
                 table.setSyncTime(syncTime);
                 table.setIsDeleted(DelFlagEnum.NORMAL.code());
                 metaTableMapper.insert(table);
@@ -157,6 +159,7 @@ public class MetaSyncServiceImpl implements MetaSyncService {
                 field.setName(fieldMeta.getColumnName());
                 field.setDataType(fieldMeta.getDataType());
                 field.setColumnComment(fieldMeta.getColumnComment());
+                field.setStatus(MetaStatusEnum.ENABLED.code());
                 field.setOrdinalPosition(fieldMeta.getOrdinalPosition());
                 field.setIsNullable(fieldMeta.getIsNullable());
                 field.setColumnKey(fieldMeta.getColumnKey());

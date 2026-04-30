@@ -21,6 +21,7 @@ public class MetaTableDO {
     private String tableComment;
     private Long storageSize;
     private String description;
+    private Integer status;
     private LocalDateTime syncTime;
     private Integer isDeleted;
     private LocalDateTime createTime;

@@ -23,6 +23,8 @@ public interface MetricMapper {
 
     List<MetricDO> selectPageByRequest(@Param("request") MetricPageRequest request);
 
+    long countActiveBySchemaId(@Param("schemaId") Long schemaId);
+
     int insert(MetricDO dataObject);
 
     int updateById(MetricDO dataObject);

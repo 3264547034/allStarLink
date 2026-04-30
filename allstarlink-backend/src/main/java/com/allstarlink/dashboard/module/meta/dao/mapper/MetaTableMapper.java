@@ -32,7 +32,8 @@ public interface MetaTableMapper {
 
     int updateEditableFields(@Param("id") Long id,
                              @Param("nameZh") String nameZh,
-                             @Param("description") String description);
+                             @Param("description") String description,
+                             @Param("status") Integer status);
 
     int markDeleted(@Param("id") Long id, @Param("syncTime") LocalDateTime syncTime);
 

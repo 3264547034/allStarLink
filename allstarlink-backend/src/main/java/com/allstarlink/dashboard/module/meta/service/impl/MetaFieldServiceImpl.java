@@ -4,6 +4,7 @@ import com.allstarlink.dashboard.framework.convention.PageResponse;
 import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
 import com.allstarlink.dashboard.framework.exception.BusinessException;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaFieldMapper;
+import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO;
 import com.allstarlink.dashboard.module.meta.model.request.MetaFieldPageRequest;
 import com.allstarlink.dashboard.module.meta.model.request.MetaFieldUpdateRequest;
@@ -70,8 +71,9 @@ public class MetaFieldServiceImpl implements MetaFieldService {
         // 1. 先确认目标字段存在，避免更新无效主键。
         requireMetaField(id);
 
-        // 2. 再只更新允许人工维护的中文名和描述字段，避免覆盖同步信息。
-        metaFieldMapper.updateEditableFields(id, request.getNameZh(), request.getDescription());
+        // 2. 再只更新人工允许维护的中文名、描述和启用状态，避免覆盖同步字段。
+        MetaStatusEnum.validate(request.getStatus(), "meta field");
+        metaFieldMapper.updateEditableFields(id, request.getNameZh(), request.getDescription(), request.getStatus());
     }
 
     @Override
@@ -102,6 +104,7 @@ public class MetaFieldServiceImpl implements MetaFieldService {
         response.setMetricDataType(metaFieldDataTypeResolver.resolve(metaField.getDataType()));
         response.setColumnComment(metaField.getColumnComment());
         response.setDescription(metaField.getDescription());
+        response.setStatus(metaField.getStatus());
         response.setOrdinalPosition(metaField.getOrdinalPosition());
         response.setIsNullable(metaField.getIsNullable());
         response.setColumnKey(metaField.getColumnKey());

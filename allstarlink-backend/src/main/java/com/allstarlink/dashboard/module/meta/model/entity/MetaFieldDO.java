@@ -22,6 +22,7 @@ public class MetaFieldDO {
     private String dataType;
     private String columnComment;
     private String description;
+    private Integer status;
     private Integer ordinalPosition;
     private Integer isNullable;
     private String columnKey;

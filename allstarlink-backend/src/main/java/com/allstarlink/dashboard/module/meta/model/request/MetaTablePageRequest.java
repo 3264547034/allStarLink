@@ -21,6 +21,8 @@ public class MetaTablePageRequest {
 
     private String keyword;
 
+    private Integer status;
+
     private Integer isDeleted;
 
     /**

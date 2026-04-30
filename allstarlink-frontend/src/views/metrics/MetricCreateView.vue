@@ -4,7 +4,6 @@
       <div>
         <p class="page-eyebrow">Create Metric</p>
         <h2>新建指标</h2>
-        <span>新建指标使用独立页面维护，数据源、表、字段、派生条件与时间范围在同一页面完成配置。</span>
       </div>
       <div class="header-actions">
         <el-button @click="goBack">返回列表</el-button>
@@ -16,7 +15,6 @@
         <div class="form-section">
           <div class="section-head">
             <h3>基础信息</h3>
-            <p>指标标识和描述放在基础信息区，数据源、表与字段选择统一放在指标配置区。</p>
           </div>
 
           <el-form-item label="中文名称">
@@ -40,7 +38,6 @@
         <div v-if="form.type === 'ATOMIC_METRICS'" class="form-section">
           <div class="section-head">
             <h3>原子指标配置</h3>
-            <p>原子指标只能对应一个来源表和一个度量字段，数据源、表名和字段均通过后端元数据接口选择。</p>
           </div>
 
           <div class="inline-grid">
@@ -114,7 +111,6 @@
         <div v-if="form.type === 'DERIVED_METRICS'" class="form-section">
           <div class="section-head">
             <h3>派生指标配置</h3>
-            <p>派生指标按单父原子指标定义：一个派生指标只绑定一个父原子指标，表与数据源自动继承父指标。</p>
           </div>
 
           <el-form-item label="父原子指标">
@@ -148,7 +144,6 @@
         <div v-if="showConditionConfig" class="form-section">
           <div class="section-head">
             <h3>过滤配置</h3>
-            <p>过滤条件使用字段、操作符和值的低代码配置，不再直接编辑 JSON。</p>
           </div>
 
           <div class="filter-list">
@@ -245,7 +240,6 @@
         <div v-if="showConditionConfig" class="form-section">
           <div class="section-head">
             <h3>时间范围</h3>
-            <p>可选时间字段和时间类型一起保存，选择自定义时支持录入开始和结束时间。</p>
           </div>
 
           <div class="inline-grid">
@@ -296,7 +290,6 @@
         <div v-if="form.type === 'SQL_METRICS'" class="form-section">
           <div class="section-head">
             <h3>SQL 配置</h3>
-            <p>SQL 指标仅选择数据源并填写 SQL，维度、过滤和时间范围由 SQL 自身控制。</p>
           </div>
 
           <el-form-item label="数据源">
@@ -393,7 +386,7 @@ onMounted(async () => {
   try {
     booting.value = true
     const [schemaResponse, atomicMetricResponse] = await Promise.all([
-      listMetaSchemas({ pageNo: 1, pageSize: 500 }),
+      listMetaSchemas({ pageNo: 1, pageSize: 500, status: 1 }),
       listMetrics({ pageNo: 1, pageSize: 500, type: 'ATOMIC_METRICS' })
     ])
     schemaOptions.value = schemaResponse.records || []
@@ -430,6 +423,7 @@ const loadTables = async (schemaId) => {
   }
   const response = await listMetaTables({
     schemaId,
+    status: 3,
     pageNo: 1,
     pageSize: 500
   })
@@ -444,6 +438,7 @@ const loadFields = async (schemaId, tableId) => {
   const response = await listMetaFields({
     schemaId,
     tableId,
+    status: 3,
     pageNo: 1,
     pageSize: 500
   })
@@ -670,11 +665,6 @@ const goBack = () => {
   color: var(--text-primary);
 }
 
-.section-head p {
-  margin: 0;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
 
 .inline-grid {
   display: grid;

@@ -11,4 +11,5 @@ import lombok.Data;
 public class MetaTableUpdateRequest {
     private String nameZh;
     private String description;
+    private Integer status;
 }

@@ -7,6 +7,7 @@ import com.allstarlink.dashboard.framework.exception.BusinessException;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaFieldMapper;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaSchemaMapper;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaTableMapper;
+import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaSchemaDO;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaTableDO;
@@ -223,6 +224,12 @@ public class MetricDefinitionValidator {
             MetaTableDO table = tableMap.get(field.getTableId());
             if (table != null && !ObjectUtil.equal(schemaId, table.getSchemaId())) {
                 throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "field does not belong to schema: " + field.getId());
+            }
+            if (!MetaStatusEnum.isAnalyzable(field.getStatus())) {
+                throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "field is not analyzable: " + field.getId());
+            }
+            if (table != null && !MetaStatusEnum.isAnalyzable(table.getStatus())) {
+                throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "table is not analyzable: " + table.getId());
             }
         }
     }

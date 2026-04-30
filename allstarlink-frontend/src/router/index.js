@@ -10,20 +10,109 @@ const routes = [
   {
     path: '/nodes',
     name: 'nodes',
-    // route level code-splitting
-    // this generates a separate chunk (about.[hash].js) for this route
-    // which is lazy-loaded when the route is visited.
-    component: () => import(/* webpackChunkName: "nodes" */ '../views/NodesView.vue')
+    component: () => import('../views/NodesView.vue')
   },
   {
     path: '/stats',
     name: 'stats',
-    component: () => import(/* webpackChunkName: "stats" */ '../views/StatsView.vue')
+    component: () => import('../views/StatsView.vue')
+  },
+  {
+    path: '/metrics',
+    component: () => import('../views/metrics/MetricLayout.vue'),
+    meta: {
+      fullWidth: true
+    },
+    children: [
+      {
+        path: '',
+        redirect: '/metrics/definitions'
+      },
+      {
+        path: 'definitions',
+        name: 'metric-definitions',
+        component: () => import('../views/metrics/MetricDefinitionsView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      },
+      {
+        path: 'definitions/new',
+        name: 'metric-definition-create',
+        component: () => import('../views/metrics/MetricCreateView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      },
+      {
+        path: 'cards',
+        name: 'metric-cards',
+        component: () => import('../views/metrics/MetricCardsView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      },
+      {
+        path: 'analyze/metric/:id',
+        name: 'metric-analysis',
+        component: () => import('../views/metrics/MetricAnalysisView.vue'),
+        meta: {
+          fullWidth: true,
+          sourceType: 'metric'
+        }
+      },
+      {
+        path: 'analyze/card/:id',
+        name: 'metric-card-analysis',
+        component: () => import('../views/metrics/MetricAnalysisView.vue'),
+        meta: {
+          fullWidth: true,
+          sourceType: 'card'
+        }
+      }
+    ]
+  },
+  {
+    path: '/meta',
+    component: () => import('../views/meta/MetaLayout.vue'),
+    meta: {
+      fullWidth: true
+    },
+    children: [
+      {
+        path: '',
+        redirect: '/meta/schemas'
+      },
+      {
+        path: 'schemas',
+        name: 'meta-schemas',
+        component: () => import('../views/meta/MetaSchemasView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      },
+      {
+        path: 'tables',
+        name: 'meta-tables',
+        component: () => import('../views/meta/MetaTablesView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      },
+      {
+        path: 'fields',
+        name: 'meta-fields',
+        component: () => import('../views/meta/MetaFieldsView.vue'),
+        meta: {
+          fullWidth: true
+        }
+      }
+    ]
   },
   {
     path: '/about',
     name: 'about',
-    component: () => import(/* webpackChunkName: "about" */ '../views/AboutView.vue')
+    component: () => import('../views/AboutView.vue')
   }
 ]
 

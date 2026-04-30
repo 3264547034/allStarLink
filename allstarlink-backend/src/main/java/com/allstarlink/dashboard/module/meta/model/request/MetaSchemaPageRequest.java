@@ -16,6 +16,8 @@ public class MetaSchemaPageRequest {
 
     private String keyword;
 
+    private String engine;
+
     private Integer status;
 
     public long getOffset() {

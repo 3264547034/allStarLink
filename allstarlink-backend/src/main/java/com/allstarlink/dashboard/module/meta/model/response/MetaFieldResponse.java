@@ -22,6 +22,7 @@ public class MetaFieldResponse {
     private MetricDataTypeEnum metricDataType;
     private String columnComment;
     private String description;
+    private Integer status;
     private Integer ordinalPosition;
     private Integer isNullable;
     private String columnKey;

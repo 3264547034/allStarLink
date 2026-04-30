@@ -25,6 +25,8 @@ public class MetaFieldPageRequest {
 
     private String dataType;
 
+    private Integer status;
+
     private Integer isDeleted;
 
     /**

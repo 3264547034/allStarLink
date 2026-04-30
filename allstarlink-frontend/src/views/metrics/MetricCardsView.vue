@@ -1,16 +1,15 @@
 <template>
   <section class="metric-page">
     <header class="page-header">
-      <div>
+      <div class="header-copy">
         <p class="page-eyebrow">Metric Cards</p>
         <h2>指标卡模块</h2>
-        <span>保存分析配置，下次可直接按指标卡查询并渲染结果。</span>
       </div>
     </header>
 
     <section class="panel-shell">
       <div class="toolbar-grid">
-        <el-input v-model="filters.keyword" placeholder="搜索卡片名称或描述" clearable @keyup.enter="handleSearch" />
+        <el-input v-model="filters.keyword" placeholder="搜索卡片名称或描述" clearable />
         <el-select v-model="filters.metricId" clearable filterable placeholder="关联指标">
           <el-option
             v-for="metric in metricOptions"
@@ -25,11 +24,10 @@
         </el-select>
         <div class="toolbar-actions">
           <el-button @click="resetFilters">重置</el-button>
-          <el-button type="primary" plain @click="handleSearch">查询</el-button>
         </div>
       </div>
 
-      <el-table v-loading="loading" :data="tableData" stripe>
+      <el-table v-loading="loading" :data="tableData" stripe class="cards-table">
         <el-table-column prop="nameZh" label="指标卡名称" min-width="220">
           <template #default="{ row }">
             <div class="title-cell">
@@ -50,11 +48,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="updateTime" label="更新时间" min-width="180" />
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="240">
           <template #default="{ row }">
-            <el-button text type="primary" @click="openAnalysis(row)">分析</el-button>
-            <el-button text @click="openEditDialog(row)">编辑</el-button>
-            <el-button text type="danger" @click="handleDelete(row)">删除</el-button>
+            <div class="action-row">
+              <el-button text type="primary" @click="openAnalysis(row)">分析</el-button>
+              <el-button text @click="openEditDialog(row)">编辑</el-button>
+              <el-button text type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -82,9 +82,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { debounce } from 'lodash-es'
 import MetricCardSaveDialog from '@/components/metric/MetricCardSaveDialog.vue'
 import {
   deleteMetricCard,
@@ -153,16 +154,25 @@ onMounted(async () => {
   fetchList()
 })
 
-const handleSearch = () => {
+const triggerFilterSearch = debounce(() => {
   pagination.pageNo = 1
   fetchList()
-}
+}, 300)
+
+watch(() => [filters.keyword, filters.metricId, filters.status], () => {
+  triggerFilterSearch()
+})
+
+onBeforeUnmount(() => {
+  triggerFilterSearch.cancel()
+})
 
 const resetFilters = () => {
   filters.keyword = ''
   filters.metricId = null
   filters.status = null
-  handleSearch()
+  pagination.pageNo = 1
+  fetchList()
 }
 
 const handleSizeChange = (pageSize) => {
@@ -219,7 +229,7 @@ const handleEditSubmit = async (formValue) => {
 
 const handleDelete = async (row) => {
   try {
-    await ElMessageBox.confirm(`确认删除指标卡「${row.nameZh || row.name}」吗？`, '删除确认', {
+    await ElMessageBox.confirm(`确认删除指标卡“${row.nameZh || row.name}”吗？`, '删除确认', {
       type: 'warning'
     })
     await deleteMetricCard(row.id)
@@ -234,84 +244,21 @@ const handleDelete = async (row) => {
 </script>
 
 <style scoped>
-.metric-page {
-  display: grid;
-  gap: 20px;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.page-eyebrow {
-  margin: 0 0 6px;
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--primary-color);
-}
-
-.page-header h2 {
-  margin: 0 0 6px;
-  font-size: 30px;
-}
-
-.page-header span {
-  color: var(--text-secondary);
-}
-
-.panel-shell {
-  display: grid;
-  gap: 18px;
-  padding: 22px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 24px;
-  box-shadow: var(--shadow-md);
-}
-
-.toolbar-grid {
-  display: grid;
-  grid-template-columns: 1.4fr 0.8fr 0.7fr auto;
-  gap: 12px;
-}
-
-.toolbar-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.title-cell {
-  display: grid;
-  gap: 3px;
-}
-
-.title-cell strong {
-  color: var(--text-primary);
-}
-
-.title-cell span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.pagination-shell {
-  display: flex;
-  justify-content: flex-end;
-}
-
-@media (max-width: 1100px) {
-  .toolbar-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 768px) {
-  .toolbar-grid {
-    grid-template-columns: 1fr;
-  }
-}
+.metric-page { display: grid; gap: 20px; }
+.page-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.header-copy { flex: 1; min-width: 0; }
+.page-eyebrow { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary-color); }
+.page-header h2 { margin: 0 0 6px; font-size: 30px; }
+.page-header span { color: var(--text-secondary); }
+.panel-shell { display: grid; gap: 18px; min-width: 0; padding: 22px; background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 24px; box-shadow: var(--shadow-md); }
+.toolbar-grid { display: grid; grid-template-columns: 1.05fr 0.8fr 0.7fr auto; gap: 12px; min-width: 0; }
+.toolbar-actions { display: flex; gap: 12px; }
+.cards-table { min-width: 0; }
+.title-cell { display: grid; gap: 3px; }
+.title-cell strong { color: var(--text-primary); }
+.title-cell span { color: var(--text-secondary); font-size: 12px; }
+.action-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pagination-shell { display: flex; justify-content: flex-end; }
+@media (max-width: 1280px) { .toolbar-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 768px) { .toolbar-grid { grid-template-columns: 1fr; } }
 </style>

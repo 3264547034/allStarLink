@@ -251,7 +251,7 @@ watch(
 
 const bootstrapOptions = async () => {
   const [schemaResponse, atomicMetricResponse] = await Promise.all([
-    listMetaSchemas({ pageNo: 1, pageSize: 500 }),
+    listMetaSchemas({ pageNo: 1, pageSize: 500, status: 1 }),
     listMetrics({ pageNo: 1, pageSize: 500, type: 'ATOMIC_METRICS' })
   ])
   schemaOptions.value = schemaResponse.records || []
@@ -306,6 +306,7 @@ const loadTables = async (schemaId) => {
   }
   const response = await listMetaTables({
     schemaId,
+    status: 3,
     pageNo: 1,
     pageSize: 500
   })
@@ -320,6 +321,7 @@ const loadFields = async (schemaId, tableId) => {
   const response = await listMetaFields({
     schemaId,
     tableId,
+    status: 3,
     pageNo: 1,
     pageSize: 500
   })

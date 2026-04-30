@@ -4,7 +4,6 @@
       <div class="headline-copy">
         <p class="page-eyebrow">Metric Analysis</p>
         <h2>{{ metricDetail?.nameZh || '指标分析' }}</h2>
-        <span>{{ metricDetail?.description || '通过行列维度、低代码过滤器和时间范围组合查询结果。' }}</span>
       </div>
 
       <div class="headline-actions">
@@ -37,14 +36,9 @@
         <section class="config-section">
           <div class="section-title">
             <h3>展示维度</h3>
-            <span>行维度控制透视表行头和折线图 X 轴，列维度控制透视列头和折线图分组。</span>
           </div>
 
-          <div v-if="isSqlMetric" class="section-note warning-note">
-            SQL 指标不支持额外维度、过滤和时间范围配置。
-          </div>
-
-          <div v-else class="dimension-grid">
+          <div v-if="!isSqlMetric" class="dimension-grid">
             <el-form-item label="行维度">
               <el-select v-model="analysisDraft.rowDimensionFieldId" clearable filterable placeholder="选择行维度">
                 <el-option
@@ -79,7 +73,6 @@
         <section v-if="!isSqlMetric" class="config-section">
           <div class="section-title">
             <h3>过滤配置</h3>
-            <span>字段、操作符和值都由元数据驱动，不再直接编辑 JSON。</span>
           </div>
 
           <div class="filter-list">
@@ -176,7 +169,6 @@
         <section v-if="!isSqlMetric" class="config-section">
           <div class="section-title">
             <h3>时间范围</h3>
-            <span>时间范围字段与时间类型分开配置，`CUSTOM` 时允许输入开始与结束时间。</span>
           </div>
 
           <div class="dimension-grid">
@@ -224,26 +216,6 @@
           </div>
         </section>
 
-        <section v-if="drillStack.length" class="config-section">
-          <div class="section-title">
-            <h3>下钻路径</h3>
-            <span>点击标签可以回退到指定层级。</span>
-          </div>
-
-          <div class="drill-tags">
-            <button
-              v-for="(item, index) in drillStack"
-              :key="`${item.fieldId}-${item.value}-${index}`"
-              class="drill-tag"
-              type="button"
-              @click="rollbackDrill(index)"
-            >
-              {{ item.fieldNameZh }} = {{ item.value }}
-            </button>
-            <el-button text @click="clearDrill">清空</el-button>
-          </div>
-        </section>
-
         <div class="footer-actions">
           <el-button @click="resetAnalysisDraft">重置配置</el-button>
           <el-button type="primary" :loading="querying" @click="runQuery">查询</el-button>
@@ -269,8 +241,7 @@
 
         <template v-else>
           <div v-if="analysisDraft.renderType === 'pivot'" class="result-body">
-            <div class="result-hint">点击首列维度值可继续下钻分析。</div>
-            <el-table :data="pivotData.rows" stripe @cell-click="handlePivotCellClick">
+            <el-table :data="pivotData.rows" stripe>
               <el-table-column
                 v-for="column in pivotColumns"
                 :key="column.prop"
@@ -279,21 +250,14 @@
                 :min-width="column.prop === rowFieldName ? 160 : 140"
               >
                 <template #default="{ row, column: cellColumn }">
-                  <button
-                    v-if="cellColumn.property === rowFieldName && canDrill"
-                    type="button"
-                    class="drill-value-button"
-                  >
-                    {{ row[cellColumn.property] }}
-                  </button>
-                  <span v-else>{{ formatMetricValue(row[cellColumn.property]) }}</span>
+                  <span>{{ formatMetricValue(row[cellColumn.property]) }}</span>
                 </template>
               </el-table-column>
             </el-table>
           </div>
 
           <div v-else class="result-body">
-            <v-chart v-if="lineOption" class="line-chart" :option="lineOption" autoresize @click="handleLinePointClick" />
+            <v-chart v-if="lineOption" class="line-chart" :option="lineOption" autoresize />
             <el-empty v-else description="折线图至少需要一个行维度。" />
           </div>
         </template>
@@ -357,7 +321,6 @@ const metricDetail = ref(null)
 const metricCardDetail = ref(null)
 const fieldOptions = ref([])
 const resultBundle = ref(null)
-const drillStack = ref([])
 
 const analysisDraft = reactive({
   rowDimensionFieldId: null,
@@ -392,7 +355,6 @@ const dateFieldOptions = computed(() => fieldOptions.value.filter((item) => item
 const rowFieldName = computed(() => fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)?.name || '')
 const rowFieldLabel = computed(() => fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)?.nameZh || '')
 const columnFieldName = computed(() => fieldLookupMap.value.get(analysisDraft.columnDimensionFieldId)?.name || '')
-const canDrill = computed(() => !isSqlMetric.value && Boolean(analysisDraft.rowDimensionFieldId))
 
 const pivotData = computed(() => {
   const rows = resultBundle.value?.rows || []
@@ -492,6 +454,7 @@ const loadFieldOptions = async (metric) => {
   const responses = await Promise.all(metric.tableIds.map((tableId) => listMetaFields({
     schemaId: metric.schemaId,
     tableId,
+    status: 3,
     pageNo: 1,
     pageSize: 500
   })))
@@ -517,7 +480,6 @@ const applyDraftFromCard = () => {
 }
 
 const resetAnalysisDraft = () => {
-  drillStack.value = []
   if (sourceType.value === 'card' && metricCardDetail.value) {
     applyDraftFromCard()
     return
@@ -535,8 +497,7 @@ const bootstrapPage = async () => {
   try {
     booting.value = true
     resultBundle.value = null
-    drillStack.value = []
-
+  
     if (sourceType.value === 'card') {
       metricCardDetail.value = await getMetricCardDetail(entityId.value)
       metricDetail.value = await getMetricDetail(metricCardDetail.value.metricId)
@@ -591,24 +552,7 @@ const handleDateFieldChange = (fieldId) => {
 }
 
 const buildRuntimeFilterConfig = () => {
-  const baseFilterPayload = buildFilterPayload(analysisDraft.filters)
-
-  if (drillStack.value.length === 0) {
-    return baseFilterPayload
-  }
-
-  const drillFilters = drillStack.value.map((item) => ({
-    fieldId: item.fieldId,
-    fieldName: item.fieldName,
-    fieldNameZh: item.fieldNameZh,
-    opt: 'EQ',
-    value: [item.value],
-    dataType: item.dataType
-  }))
-
-  return {
-    filter: [...(baseFilterPayload?.filter || []), ...drillFilters]
-  }
+  return buildFilterPayload(analysisDraft.filters)
 }
 
 const runQuery = async () => {
@@ -656,65 +600,6 @@ const runQuery = async () => {
   }
 }
 
-const handlePivotCellClick = (row, column) => {
-  if (!canDrill.value || column.property !== rowFieldName.value) {
-    return
-  }
-
-  const fieldMeta = fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)
-  if (!fieldMeta) {
-    return
-  }
-
-  appendDrill({
-    fieldId: fieldMeta.fieldId,
-    fieldName: fieldMeta.name,
-    fieldNameZh: fieldMeta.nameZh,
-    dataType: fieldMeta.dataType,
-    value: row[column.property]
-  })
-}
-
-const handleLinePointClick = (params) => {
-  if (!canDrill.value || !rowFieldName.value) {
-    return
-  }
-
-  const row = resultBundle.value?.rows?.[params?.dataIndex]
-  const fieldMeta = fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)
-  if (!row || !fieldMeta) {
-    return
-  }
-
-  appendDrill({
-    fieldId: fieldMeta.fieldId,
-    fieldName: fieldMeta.name,
-    fieldNameZh: fieldMeta.nameZh,
-    dataType: fieldMeta.dataType,
-    value: row[rowFieldName.value]
-  })
-}
-
-const appendDrill = async (item) => {
-  const existedIndex = drillStack.value.findIndex((stackItem) => stackItem.fieldId === item.fieldId)
-  if (existedIndex >= 0) {
-    drillStack.value.splice(existedIndex, 1, item)
-    drillStack.value = drillStack.value.slice(0, existedIndex + 1)
-  } else {
-    drillStack.value = [...drillStack.value, item]
-  }
-  await runQuery()
-}
-
-const rollbackDrill = async (index) => {
-  drillStack.value = drillStack.value.slice(0, index + 1)
-  await runQuery()
-}
-
-const clearDrill = async () => {
-  drillStack.value = []
-  await runQuery()
-}
 
 const openSaveCardDialog = () => {
   saveCardDialog.initialValue = {
@@ -914,21 +799,7 @@ const backToList = () => {
   color: #b45309;
 }
 
-.drill-tags {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  align-items: center;
-}
 
-.drill-tag {
-  border: none;
-  border-radius: 999px;
-  padding: 8px 12px;
-  background: rgba(219, 234, 254, 0.96);
-  color: #1d4ed8;
-  cursor: pointer;
-}
 
 .result-header {
   display: flex;
@@ -947,19 +818,7 @@ const backToList = () => {
   min-height: 420px;
 }
 
-.result-hint {
-  margin-bottom: 12px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
 
-.drill-value-button {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #1d4ed8;
-  cursor: pointer;
-}
 
 .line-chart {
   height: 420px;

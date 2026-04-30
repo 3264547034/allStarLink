@@ -5,6 +5,7 @@ import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
 import com.allstarlink.dashboard.framework.exception.BusinessException;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaFieldMapper;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaTableMapper;
+import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaTableDO;
 import com.allstarlink.dashboard.module.meta.model.request.MetaTablePageRequest;
 import com.allstarlink.dashboard.module.meta.model.request.MetaTableUpdateRequest;
@@ -69,8 +70,9 @@ public class MetaTableServiceImpl implements MetaTableService {
         // 1. 先确认目标表存在，避免更新无效主键。
         requireMetaTable(id);
 
-        // 2. 再只更新允许人工维护的中文名和描述字段，避免覆盖同步信息。
-        metaTableMapper.updateEditableFields(id, request.getNameZh(), request.getDescription());
+        // 2. 再只更新人工允许维护的中文名、描述和启用状态，避免覆盖同步字段。
+        MetaStatusEnum.validate(request.getStatus(), "meta table");
+        metaTableMapper.updateEditableFields(id, request.getNameZh(), request.getDescription(), request.getStatus());
     }
 
     @Override
@@ -101,6 +103,7 @@ public class MetaTableServiceImpl implements MetaTableService {
         response.setTableComment(metaTable.getTableComment());
         response.setStorageSize(metaTable.getStorageSize());
         response.setDescription(metaTable.getDescription());
+        response.setStatus(metaTable.getStatus());
         response.setSyncTime(metaTable.getSyncTime());
         response.setIsDeleted(metaTable.getIsDeleted());
         response.setCreateTime(metaTable.getCreateTime());

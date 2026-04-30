@@ -12,6 +12,7 @@
         <result column="table_comment" property="tableComment"/>
         <result column="storage_size" property="storageSize"/>
         <result column="description" property="description"/>
+        <result column="status" property="status"/>
         <result column="sync_time" property="syncTime"/>
         <result column="is_deleted" property="isDeleted"/>
         <result column="create_time" property="createTime"/>
@@ -19,7 +20,7 @@
     </resultMap>
 
     <sql id="BaseColumnList">
-        id, schema_id, name, name_zh, table_comment, storage_size, description, sync_time, is_deleted, create_time, update_time
+        id, schema_id, name, name_zh, table_comment, storage_size, description, status, sync_time, is_deleted, create_time, update_time
     </sql>
 
     <select id="selectBySchemaId" resultMap="MetaTableResultMap">
@@ -51,6 +52,9 @@
             <if test="request.schemaId != null">
                 and schema_id = #{request.schemaId}
             </if>
+            <if test="request.status != null">
+                and status = #{request.status}
+            </if>
             <if test="request.isDeleted != null">
                 and is_deleted = #{request.isDeleted}
             </if>
@@ -72,6 +76,9 @@
             <if test="request.schemaId != null">
                 and schema_id = #{request.schemaId}
             </if>
+            <if test="request.status != null">
+                and status = #{request.status}
+            </if>
             <if test="request.isDeleted != null">
                 and is_deleted = #{request.isDeleted}
             </if>
@@ -90,9 +97,9 @@
 
     <insert id="insert" parameterType="com.allstarlink.dashboard.module.meta.model.entity.MetaTableDO" useGeneratedKeys="true" keyProperty="id">
         insert into meta_table(
-            schema_id, name, name_zh, table_comment, storage_size, description, sync_time, is_deleted
+            schema_id, name, name_zh, table_comment, storage_size, description, status, sync_time, is_deleted
         ) values (
-            #{schemaId}, #{name}, #{nameZh}, #{tableComment}, #{storageSize}, #{description}, #{syncTime}, #{isDeleted}
+            #{schemaId}, #{name}, #{nameZh}, #{tableComment}, #{storageSize}, #{description}, #{status}, #{syncTime}, #{isDeleted}
         )
     </insert>
 
@@ -108,7 +115,8 @@
     <update id="updateEditableFields">
         update meta_table
         set name_zh = #{nameZh},
-            description = #{description}
+            description = #{description},
+            status = #{status}
         where id = #{id}
     </update>
 

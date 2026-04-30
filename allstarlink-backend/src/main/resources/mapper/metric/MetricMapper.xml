@@ -99,6 +99,13 @@
         limit #{request.pageSize} offset #{request.offset}
     </select>
 
+    <select id="countActiveBySchemaId" resultType="long">
+        select count(1)
+        from metric
+        where schema_id = #{schemaId}
+          and del_flag = 0
+    </select>
+
     <insert id="insert" parameterType="com.allstarlink.dashboard.module.metric.model.entity.MetricDO" useGeneratedKeys="true" keyProperty="id">
         insert into metric(
             name, name_zh, schema_id, table_ids, table_name, type, sql_conf, measure_type, parent_ids, expression,

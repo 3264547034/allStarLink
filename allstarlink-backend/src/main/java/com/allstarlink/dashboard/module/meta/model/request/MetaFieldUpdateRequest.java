@@ -13,4 +13,6 @@ public class MetaFieldUpdateRequest {
     private String nameZh;
 
     private String description;
+
+    private Integer status;
 }

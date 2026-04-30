@@ -6,6 +6,7 @@ import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.factory.JdbcQueryExecutorFactory;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.support.JdbcQueryContextResolver;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Map;
  * @author Codex
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class JdbcQueryServiceImpl implements JdbcQueryService {
 
@@ -25,13 +27,20 @@ public class JdbcQueryServiceImpl implements JdbcQueryService {
 
     @Override
     public QueryResult execute(QueryRequest request) {
-        // 1. 先根据 schemaId 解析真实数据源上下文，获取引擎类型和目标查询模板。
+        // 1. 先根据 schemaId 解析真实数据源上下文，获取引擎类型和目标查询配置。
         JdbcQueryContext context = jdbcQueryContextResolver.resolve(request);
 
-        // 2. 再将解析得到的引擎类型回填到请求对象，统一交给执行器工厂进行路由。
+        // 2. 再将解析得到的引擎类型回填到请求对象，统一交给执行器工厂做路由。
         request.setEngineType(context.getEngineType());
 
-        // 3. 最后委派具体执行器完成查询，保持服务层入口统一。
+        // 3. 在真正执行前记录最终 SQL 和参数，便于排查指标执行问题。
+        log.info("Execute JDBC query, schemaId={}, engineType={}, sql={}, params={}",
+                request.getSchemaId(),
+                request.getEngineType(),
+                request.getSql(),
+                request.getParams());
+
+        // 4. 最后委派具体执行器完成查询，保持服务层入口统一。
         return jdbcQueryExecutorFactory.getExecutor(context.getEngineType()).execute(request, context);
     }
 
