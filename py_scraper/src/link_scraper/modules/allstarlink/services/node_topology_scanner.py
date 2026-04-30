@@ -66,7 +66,7 @@ class NodeTopologySnapshotScanner:
                 node_ids = [str(node["node_id"]) for node in batch]
                 case_when_sql = "".join([f"WHEN {node['node_id']} THEN {node['link_count']} " for node in batch])
                 query = f"""
-                UPDATE dim_nodes
+                UPDATE dim_asl_nodes_detail
                 SET current_link_count = CASE node_id
                     {case_when_sql}
                     ELSE current_link_count
