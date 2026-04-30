@@ -111,12 +111,6 @@
               <strong>{{ nodeEdgeCount }}</strong>
             </div>
           </template>
-          <p v-else class="muted">点击地图节点或下方列表中的“定位”后，这里会显示该节点的一跳拓扑信息。</p>
-        </div>
-
-        <div class="panel-block">
-          <h3>状态提示</h3>
-          <p class="muted">{{ statusMessage }}</p>
         </div>
 
         <div class="panel-block">

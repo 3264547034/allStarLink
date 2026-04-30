@@ -5,7 +5,7 @@
         <span class="brand-badge">ASL</span>
         <div class="brand-copy">
           <strong>AllStarLink Console</strong>
-          <span>节点、统计与指标分析工作台</span>
+          <span>节点、统计、指标与元数据统一工作台</span>
         </div>
       </div>
 
@@ -14,6 +14,7 @@
         <router-link to="/nodes" active-class="active">节点查询</router-link>
         <router-link to="/stats" active-class="active">统计概览</router-link>
         <router-link to="/metrics/definitions" active-class="active">指标概览</router-link>
+        <router-link to="/meta/schemas" active-class="active">元数据管理</router-link>
         <router-link to="/about" active-class="active">关于</router-link>
       </nav>
     </header>

@@ -7,6 +7,7 @@ import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.service.JdbcQueryService;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaFieldMapper;
 import com.allstarlink.dashboard.module.meta.dao.mapper.MetaTableMapper;
+import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaTableDO;
 import com.allstarlink.dashboard.module.metric.enums.MetricTypeEnum;
@@ -66,6 +67,9 @@ public class AtomicMetricQueryStrategy extends AbstractMetricQueryStrategy {
         if (CollUtil.size(tables) != 1) {
             throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "metric table not found");
         }
+        if (!MetaStatusEnum.isAnalyzable(tables.get(0).getStatus())) {
+            throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "metric table is not analyzable");
+        }
         Map<Long, MetaFieldDO> fieldMap = loadFieldMap(metric, resolvedQuery);
 
         // 2. 再生成原子指标 SQL 并委派给统一 JDBC 查询服务执行。
@@ -87,6 +91,9 @@ public class AtomicMetricQueryStrategy extends AbstractMetricQueryStrategy {
         List<MetaFieldDO> fields = metaFieldMapper.selectByIds(fieldIds);
         Map<Long, MetaFieldDO> fieldMap = new LinkedHashMap<Long, MetaFieldDO>();
         for (MetaFieldDO field : fields) {
+            if (!MetaStatusEnum.isAnalyzable(field.getStatus())) {
+                throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "metric field is not analyzable: " + field.getId());
+            }
             fieldMap.put(field.getId(), field);
         }
         return fieldMap;
