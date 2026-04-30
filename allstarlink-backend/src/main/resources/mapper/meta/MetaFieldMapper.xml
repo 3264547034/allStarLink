@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.allstarlink.dashboard.module.meta.dao.mapper.MetaFieldMapper">
+
+    <resultMap id="MetaFieldResultMap" type="com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO">
+        <id column="id" property="id"/>
+        <result column="table_id" property="tableId"/>
+        <result column="table_name" property="tableName"/>
+        <result column="name" property="name"/>
+        <result column="name_zh" property="nameZh"/>
+        <result column="data_type" property="dataType"/>
+        <result column="column_comment" property="columnComment"/>
+        <result column="description" property="description"/>
+        <result column="status" property="status"/>
+        <result column="ordinal_position" property="ordinalPosition"/>
+        <result column="is_nullable" property="isNullable"/>
+        <result column="column_key" property="columnKey"/>
+        <result column="sync_time" property="syncTime"/>
+        <result column="is_deleted" property="isDeleted"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="BaseColumnList">
+        id, table_id, table_name, name, name_zh, data_type, column_comment, description, status, ordinal_position,
+        is_nullable, column_key, sync_time, is_deleted, create_time, update_time
+    </sql>
+
+    <select id="selectByTableId" resultMap="MetaFieldResultMap">
+        select <include refid="BaseColumnList"/>
+        from meta_field
+        where table_id = #{tableId}
+    </select>
+
+    <select id="selectByIds" resultMap="MetaFieldResultMap">
+        select <include refid="BaseColumnList"/>
+        from meta_field
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectById" resultMap="MetaFieldResultMap">
+        select <include refid="BaseColumnList"/>
+        from meta_field
+        where id = #{id}
+        limit 1
+    </select>
+
+    <select id="countByRequest" resultType="long">
+        select count(1)
+        from meta_field mf
+        left join meta_table mt on mt.id = mf.table_id
+        <where>
+            <if test="request.schemaId != null">
+                and mt.schema_id = #{request.schemaId}
+            </if>
+            <if test="request.tableId != null">
+                and mf.table_id = #{request.tableId}
+            </if>
+            <if test="request.dataType != null and request.dataType != ''">
+                and mf.data_type = #{request.dataType}
+            </if>
+            <if test="request.status != null">
+                and mf.status = #{request.status}
+            </if>
+            <if test="request.isDeleted != null">
+                and mf.is_deleted = #{request.isDeleted}
+            </if>
+            <if test="request.keyword != null and request.keyword != ''">
+                and (
+                    lower(mf.name) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.name_zh, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.column_comment, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.description, '')) like concat('%', lower(#{request.keyword}), '%')
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="selectPageByRequest" resultMap="MetaFieldResultMap">
+        select
+        mf.id, mf.table_id, mf.table_name, mf.name, mf.name_zh, mf.data_type, mf.column_comment, mf.description,
+        mf.status, mf.ordinal_position, mf.is_nullable, mf.column_key, mf.sync_time, mf.is_deleted, mf.create_time, mf.update_time
+        from meta_field mf
+        left join meta_table mt on mt.id = mf.table_id
+        <where>
+            <if test="request.schemaId != null">
+                and mt.schema_id = #{request.schemaId}
+            </if>
+            <if test="request.tableId != null">
+                and mf.table_id = #{request.tableId}
+            </if>
+            <if test="request.dataType != null and request.dataType != ''">
+                and mf.data_type = #{request.dataType}
+            </if>
+            <if test="request.status != null">
+                and mf.status = #{request.status}
+            </if>
+            <if test="request.isDeleted != null">
+                and mf.is_deleted = #{request.isDeleted}
+            </if>
+            <if test="request.keyword != null and request.keyword != ''">
+                and (
+                    lower(mf.name) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.name_zh, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.column_comment, '')) like concat('%', lower(#{request.keyword}), '%')
+                    or lower(ifnull(mf.description, '')) like concat('%', lower(#{request.keyword}), '%')
+                )
+            </if>
+        </where>
+        order by mf.table_id asc, mf.ordinal_position asc, mf.id asc
+        limit #{request.pageSize} offset #{request.offset}
+    </select>
+
+    <insert id="insert" parameterType="com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO" useGeneratedKeys="true" keyProperty="id">
+        insert into meta_field(
+            table_id, table_name, name, name_zh, data_type, column_comment, description,
+            status, ordinal_position, is_nullable, column_key, sync_time, is_deleted
+        ) values (
+            #{tableId}, #{tableName}, #{name}, #{nameZh}, #{dataType}, #{columnComment}, #{description},
+            #{status}, #{ordinalPosition}, #{isNullable}, #{columnKey}, #{syncTime}, #{isDeleted}
+        )
+    </insert>
+
+    <update id="updateSyncInfo" parameterType="com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO">
+        update meta_field
+        set table_name = #{tableName},
+            data_type = #{dataType},
+            column_comment = #{columnComment},
+            ordinal_position = #{ordinalPosition},
+            is_nullable = #{isNullable},
+            column_key = #{columnKey},
+            sync_time = #{syncTime},
+            is_deleted = #{isDeleted}
+        where id = #{id}
+    </update>
+
+    <update id="updateEditableFields">
+        update meta_field
+        set name_zh = #{nameZh},
+            description = #{description},
+            status = #{status}
+        where id = #{id}
+    </update>
+
+    <update id="markDeleted">
+        update meta_field
+        set is_deleted = 1,
+            sync_time = #{syncTime}
+        where id = #{id}
+          and is_deleted = 0
+    </update>
+
+    <update id="logicDeleteById">
+        update meta_field
+        set is_deleted = 1,
+            sync_time = #{syncTime}
+        where id = #{id}
+          and is_deleted = 0
+    </update>
+
+    <update id="markDeletedByTableId">
+        update meta_field
+        set is_deleted = 1,
+            sync_time = #{syncTime}
+        where table_id = #{tableId}
+          and is_deleted = 0
+    </update>
+
+</mapper>

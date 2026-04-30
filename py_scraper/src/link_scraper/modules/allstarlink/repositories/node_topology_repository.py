@@ -338,7 +338,7 @@ class NodeTopologyDimNodeRepository:
 
         await self.mysql_manager.execute_statement(
             f"""
-            UPDATE dim_nodes SET
+            UPDATE dim_asl_nodes_detail SET
             {", ".join(set_clauses)}
             WHERE node_id = :node_id
             """,

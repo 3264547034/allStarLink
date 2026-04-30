@@ -22,13 +22,13 @@ import java.util.Map;
 @Component
 public class TileBuilderCommandExecutor {
 
-    @Value("${map-tile.trigger-service-upload-url:http://47.99.202.22:8090/upload-geojson}")
+    @Value("${map-tile.trigger-service-upload-url:http://8.136.185.180:8090/upload-geojson}")
     private String triggerServiceUploadUrl;
 
-    @Value("${map-tile.trigger-service-topology-upload-url:http://47.99.202.22:8090/upload-topology}")
+    @Value("${map-tile.trigger-service-topology-upload-url:http://8.136.185.180:8090/upload-topology}")
     private String triggerServiceTopologyUploadUrl;
 
-    @Value("${map-tile.trigger-service-url:http://47.99.202.22:8090/build-batch}")
+    @Value("${map-tile.trigger-service-url:http://8.136.185.180:8090/build-batch}")
     private String triggerServiceUrl;
 
     private final RestTemplate restTemplate = new RestTemplate();

@@ -287,6 +287,7 @@ CREATE TABLE `ods_aredn_node_online_details` (
   `sysinfo` json DEFAULT NULL COMMENT '节点实时系统信息 JSON (负载/内存/Uptime)',
   `interfaces` json DEFAULT NULL COMMENT '节点网卡接口列表 JSON',
   `link_info` json DEFAULT NULL COMMENT '邻居节点连接拓扑信息 JSON',
+  `connection_info` json DEFAULT NULL COMMENT '连接关系信息，用于 Neo4j 重建',
   `lastseen` bigint(20) DEFAULT NULL COMMENT '节点最近上线时间戳',
   `firstseen` bigint(20) DEFAULT NULL COMMENT '节点首次上线时间戳',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
@@ -492,6 +493,7 @@ CREATE TABLE `ods_bm_talkgroup_all_1h` (
   `name` varchar(200) DEFAULT NULL COMMENT 'TalkGroup 名称',
   `connections` int(11) NOT NULL DEFAULT '0' COMMENT '设备连接数量',
   `country` varchar(16) DEFAULT NULL COMMENT '国家代码',
+  `connection_info` json DEFAULT NULL COMMENT '连接关系信息，用于 Neo4j 重建',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
   PRIMARY KEY (`id`),
@@ -499,6 +501,26 @@ CREATE TABLE `ods_bm_talkgroup_all_1h` (
   KEY `idx_ods_bm_talkgroup_snapshot_time` (`snapshot_time`),
   KEY `idx_ods_bm_talkgroup_country` (`country`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ODS层 BrandMeister 房间号每小时全量快照表';
+
+
+-- allStarLink.ods_bm_talkgroup_device_relation_all_1h definition
+
+CREATE TABLE `ods_bm_talkgroup_device_relation_all_1h` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `batch_no` bigint(20) NOT NULL COMMENT '批次号',
+  `snapshot_time` datetime NOT NULL COMMENT '业务快照时间',
+  `tg_id` bigint(20) NOT NULL COMMENT 'TalkGroup 房间号',
+  `device_id` bigint(20) NOT NULL COMMENT '设备ID',
+  `slot` int(11) NOT NULL DEFAULT '-1' COMMENT '时隙，未知为 -1',
+  `relation_type` varchar(64) NOT NULL DEFAULT 'BM_DEVICE_ACTIVE_ON_TG' COMMENT '关系类型',
+  `source` varchar(32) NOT NULL DEFAULT 'brandmeister' COMMENT '数据源',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ods_bm_tg_device_batch` (`batch_no`,`tg_id`,`device_id`,`slot`),
+  KEY `idx_ods_bm_tg_device_batch_tg` (`batch_no`,`tg_id`),
+  KEY `idx_ods_bm_tg_device_batch_device` (`batch_no`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ODS层 BrandMeister TalkGroup 设备关系每小时快照表';
 
 
 -- allStarLink.ods_nodes_details definition
@@ -535,9 +557,29 @@ CREATE TABLE `ods_nodes_details` (
   `max_uptime` bigint(20) DEFAULT '0' COMMENT '历史最大连续在线时长(秒)',
   `current_link_count` int(11) DEFAULT '0' COMMENT '当前实时连接数',
   `linked_nodes` json DEFAULT NULL COMMENT '连接节点详情',
+  `connection_info` json DEFAULT NULL COMMENT '连接关系信息，用于 Neo4j 重建',
   `links` json DEFAULT NULL COMMENT '节点之间的连接方式',
   `port` varchar(10) DEFAULT NULL COMMENT '节点服务器端口',
   `batch_no` bigint(20) DEFAULT NULL COMMENT '爬取批次号(格式:时间戳(yyyymmddHH)序号(从1开始))',
   PRIMARY KEY (`id`),
   KEY `idx_node_id` (`node_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=452944 DEFAULT CHARSET=utf8mb4 COMMENT='在线节点详情表ODS层';
+
+
+-- allStarLink.neo4j_topology_task definition
+
+CREATE TABLE `neo4j_topology_task` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增ID',
+  `batch_no` bigint(20) NOT NULL COMMENT '批次号',
+  `source` varchar(64) NOT NULL COMMENT '数据源',
+  `name` varchar(128) NOT NULL COMMENT 'Neo4j 拓扑构建任务名称',
+  `status` varchar(32) NOT NULL COMMENT '状态(SUCCESS/FAILED)',
+  `error_message` text DEFAULT NULL COMMENT '错误信息(FAILED)',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_neo4j_topology_task_batch_source_name` (`batch_no`,`source`,`name`),
+  KEY `idx_neo4j_topology_task_batch_no` (`batch_no`),
+  KEY `idx_neo4j_topology_task_source_status` (`source`,`status`),
+  KEY `idx_neo4j_topology_task_create_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Neo4j拓扑构建任务日志表';

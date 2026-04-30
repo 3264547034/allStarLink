@@ -78,7 +78,7 @@ class GraphConnectionRecord:
 
 @dataclass
 class DimNodeRecord:
-    """MySQL `dim_nodes` 写入对象。"""
+    """MySQL `dim_asl_nodes_detail` 写入对象。"""
 
     node_id: str
     node_type: str

@@ -132,7 +132,7 @@ class NodeListSnapshotRepository:
         )
 
     async def get_dim_nodes_geo_map(self, items: list[NodeOnlineListItem]) -> dict[int, dict]:
-        """Bulk fetch current geo fields from dim_nodes."""
+        """Bulk fetch current geo fields from dim_asl_nodes_detail."""
 
         if not items:
             return {}
@@ -141,7 +141,7 @@ class NodeListSnapshotRepository:
         node_ids_sql = ",".join(str(node_id) for node_id in node_ids)
         query = f"""
             SELECT node_id, latitude, longitude, country, continent, city
-            FROM dim_nodes
+            FROM dim_asl_nodes_detail
             WHERE node_id IN ({node_ids_sql})
         """
         rows = await self.mysql_manager.execute_query(query) or []
@@ -156,7 +156,7 @@ class NodeListSnapshotRepository:
             for row in rows
         }
         logger.info(
-            "node_list_snapshot: dim_nodes_geo queried online_nodes=%s matched=%s",
+            "node_list_snapshot: dim_asl_nodes_detail geo queried online_nodes=%s matched=%s",
             len(node_ids),
             len(result),
         )
@@ -164,7 +164,7 @@ class NodeListSnapshotRepository:
 
     async def update_dim_nodes_geo(self, items: list[NodeOnlineListItem]) -> None:
         query = """
-            UPDATE dim_nodes
+            UPDATE dim_asl_nodes_detail
             SET latitude = :latitude,
                 longitude = :longitude,
                 country = :country,
@@ -186,7 +186,7 @@ class NodeListSnapshotRepository:
         await self._execute_many_in_batches(
             query,
             params_list,
-            log_prefix="node_list_snapshot: dim_nodes_geo batch update",
+            log_prefix="node_list_snapshot: dim_asl_nodes_detail geo batch update",
         )
 
     async def _execute_many_in_batches(
