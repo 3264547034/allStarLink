@@ -82,7 +82,7 @@ class ArednOnlineSnapshotRepository:
         statements.append(
             (
                 """
-                UPDATE dim_aredn_nodes_detail
+                UPDATE dim_aredn_node_detail
                 SET online = 0
                 """,
                 {},
@@ -134,7 +134,7 @@ class ArednOnlineSnapshotRepository:
             statements.append(
                 (
                     """
-                    INSERT INTO dim_aredn_nodes_detail
+                    INSERT INTO dim_aredn_node_detail
                     (name, callsign, online, lat, lon, mlat, mlon, gridsquare, country, continent, city,
                      lastseen, firstseen, device_model, board_id, hardware,
                      firmware_mfg, firmware_version, mesh_gateway, mesh_supernode,

@@ -66,11 +66,13 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
         context.redis_client,
         context.relational_storage_manager,
     )
-    graph_sync_service = NodeTopologyGraphSyncService(
-        repositories,
-        snapshot_repository,
-        context.redis_client,
-    )
+    graph_sync_service = None
+    if context.settings.enable_graph_sync:
+        graph_sync_service = NodeTopologyGraphSyncService(
+            repositories,
+            snapshot_repository,
+            context.redis_client,
+        )
 
     # 1. 使用共享请求协调器统一控制请求启动节奏和并发数。
     # 2. 所有 worker 共享同一个 Redis 队列与同一个全局限流器。

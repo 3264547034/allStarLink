@@ -92,7 +92,7 @@ class NodeListSnapshotService:
             if geo_changed_items:
                 await self.repository.update_dim_nodes_geo(geo_changed_items)
             else:
-                logger.info("node_list_snapshot: 本轮无地理字段变化，跳过 dim_asl_nodes_detail geo 更新")
+                logger.info("node_list_snapshot: 本轮无地理字段变化，跳过 dim_asl_node_detail geo 更新")
 
         logger.info(
             "Captured node list snapshot: source=%s batch_no=%s status=%s node_count=%s connected_nodes=%s",
@@ -119,7 +119,7 @@ class NodeListSnapshotService:
                 for node in batch
             )
             query = f"""
-                UPDATE dim_asl_nodes_detail
+                UPDATE dim_asl_node_detail
                 SET current_link_count = CASE node_id
                     {case_when_sql}
                     ELSE current_link_count
@@ -177,7 +177,7 @@ class NodeListSnapshotService:
         if not items:
             return []
 
-        # 1. 批量读取 dim_asl_nodes_detail 当前地理字段，避免逐条查库。
+        # 1. 批量读取 dim_asl_node_detail 当前地理字段，避免逐条查库。
         current_geo_map = await self.repository.get_dim_nodes_geo_map(items)
 
         # 2. 逐条比较经纬度与地理增强字段，只保留确实发生变化的节点。

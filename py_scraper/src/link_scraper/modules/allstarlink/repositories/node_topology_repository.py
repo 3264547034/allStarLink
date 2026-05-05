@@ -293,18 +293,46 @@ class NodeTopologyDimNodeRepository:
         update_current_link_count: bool = True,
     ) -> None:
         if not node.validate():
-            logger.warning("维表 record 校验失败，跳过更新: %s", node.node_id)
+            logger.warning(
+                "维表 record 校验失败，跳过更新 node_id=%s lat=%s lon=%s",
+                node.node_id,
+                node.lat,
+                node.lon,
+            )
             return
 
         params = {
             "node_id": node.node_id,
             "node_type": node.node_type,
-            "site_name": node.site_name if node.site_name else "",
+            "callsign": node.callsign if node.callsign else None,
+            "frequency": node.frequency if node.frequency else None,
+            "tone": node.tone,
+            "owner": node.owner if node.owner else None,
+            "affiliation": node.affiliation if node.affiliation else None,
+            "site_name": node.site_name if node.site_name else None,
+            "features": ",".join(node.features) if node.features else None,
+            "affiliation_type": node.affiliation_type if node.affiliation_type else None,
+            "country": node.country if node.country else None,
+            "continent": node.continent if node.continent else None,
+            "is_active": 1 if node.active else 0,
+            "last_seen": node.last_seen,
+            "node_rank": node.node_rank if node.node_rank else None,
+            "mobility_type": node.mobility_type if node.mobility_type else None,
+            "first_seen_at": node.first_seen_at,
+            "latitude": node.lat,
+            "longitude": node.lon,
+            "location_desc": node.location_desc if node.location_desc else None,
+            "is_mobile": 1 if node.is_mobile else 0 if node.is_mobile is not None else None,
+            "app_version": node.app_version if node.app_version else None,
+            "is_bridge": 1 if node.is_bridge else 0 if node.is_bridge is not None else None,
             "access_webtransceiver": 1 if node.access_webtransceiver else 0,
-            "ip_address": node.ip_address if node.ip_address else "",
+            "ip_address": node.ip_address if node.ip_address else None,
             "timezone_offset": node.timezone_offset,
             "is_nnx": 1 if node.is_nnx else 0,
+            "hardware_type": node.hardware_type if node.hardware_type else None,
+            "total_keyups": node.total_keyups if node.total_keyups is not None else 0,
             "history_total_keyups": node.history_total_keyups if node.history_total_keyups is not None else 0,
+            "total_tx_time": node.total_tx_time if node.total_tx_time is not None else 0,
             "history_tx_time": node.history_tx_time if node.history_tx_time is not None else 0,
             "access_telephoneportal": 1 if node.access_telephoneportal else 0,
             "access_functionlist": 1 if node.access_functionlist else 0,
@@ -316,11 +344,36 @@ class NodeTopologyDimNodeRepository:
             "current_link_count": node.current_link_count,
         }
         set_clauses = [
+            "node_type = :node_type",
+            "callsign = :callsign",
+            "frequency = :frequency",
+            "tone = :tone",
+            "owner = :owner",
+            "affiliation = :affiliation",
+            "site_name = :site_name",
+            "features = :features",
+            "affiliation_type = :affiliation_type",
+            "country = :country",
+            "continent = :continent",
+            "is_active = :is_active",
+            "last_seen = :last_seen",
+            "node_rank = :node_rank",
+            "mobility_type = :mobility_type",
+            "first_seen_at = :first_seen_at",
+            "latitude = :latitude",
+            "longitude = :longitude",
+            "location_desc = :location_desc",
+            "is_mobile = :is_mobile",
+            "app_version = :app_version",
+            "is_bridge = :is_bridge",
             "access_webtransceiver = :access_webtransceiver",
             "ip_address = :ip_address",
             "timezone_offset = :timezone_offset",
             "is_nnx = :is_nnx",
+            "hardware_type = :hardware_type",
+            "total_keyups = :total_keyups",
             "history_total_keyups = :history_total_keyups",
+            "total_tx_time = :total_tx_time",
             "history_tx_time = :history_tx_time",
             "access_telephoneportal = :access_telephoneportal",
             "access_functionlist = :access_functionlist",
@@ -328,8 +381,7 @@ class NodeTopologyDimNodeRepository:
             "seqno = :seqno",
             "timeout = :timeout",
             "totalexecdcommands = :totalexecdcommands",
-            "site_name = :site_name",
-            "node_type = :node_type",
+            "last_info_sync_time = CURRENT_TIMESTAMP",
         ]
         if node.apprptuptime is not None:
             set_clauses.append("apprptuptime = :apprptuptime")
@@ -338,7 +390,7 @@ class NodeTopologyDimNodeRepository:
 
         await self.mysql_manager.execute_statement(
             f"""
-            UPDATE dim_asl_nodes_detail SET
+            UPDATE dim_asl_node_detail SET
             {", ".join(set_clauses)}
             WHERE node_id = :node_id
             """,
@@ -391,7 +443,7 @@ class NodeTopologyOdsRepository:
         }
         await self.mysql_manager.execute_statement(
             """
-            INSERT INTO ods_nodes_details
+            INSERT INTO ods_asl_node_detail
             (node_id, node_type, callsign, frequency, tone, affiliation, site_name,
              is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
              is_nnx, total_keyups, total_tx_time, access_webtransceiver,
@@ -450,7 +502,7 @@ class NodeTopologyOdsRepository:
                    access_telephoneportal, access_functionlist, access_reverseautopatch,
                    seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
                    current_link_count, linked_nodes, links, port, batch_no, connection_info
-            FROM ods_nodes_details
+            FROM ods_asl_node_detail
             WHERE batch_no = :batch_no
             """,
             {"batch_no": batch_no},

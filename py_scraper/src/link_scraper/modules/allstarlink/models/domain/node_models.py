@@ -11,6 +11,7 @@ class CanonicalNode:
 
     node_id: str
     callsign: str
+    frequency: Optional[str]
     source_name: str
     node_type: str
     lat: float

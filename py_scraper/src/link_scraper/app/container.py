@@ -28,12 +28,14 @@ class AppContainer:
             decode_responses=True,
         )
 
-        graph_storage_manager = GraphStorageManager(
-            uri=self.settings.neo4j.uri,
-            user=self.settings.neo4j.user,
-            password=self.settings.neo4j.password,
-        )
-        await graph_storage_manager.connect()
+        graph_storage_manager = None
+        if self.settings.enable_graph_sync:
+            graph_storage_manager = GraphStorageManager(
+                uri=self.settings.neo4j.uri,
+                user=self.settings.neo4j.user,
+                password=self.settings.neo4j.password,
+            )
+            await graph_storage_manager.connect()
 
         relational_storage_manager = RelationalStorageManager(
             host=self.settings.mysql.host,
@@ -81,5 +83,6 @@ class AppContainer:
     async def close_context(self, context: AppContext) -> None:
         # 关闭顺序与构建顺序相反，避免任务退出时引用已关闭的底层连接。
         await context.redis_client.close()
-        await context.graph_storage_manager.close()
+        if context.graph_storage_manager is not None:
+            await context.graph_storage_manager.close()
         await context.relational_storage_manager.close()

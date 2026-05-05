@@ -62,6 +62,7 @@ class DimNodeMapper:
             node_id=node.node_id,
             node_type=node.node_type,
             callsign=node.callsign,
+            frequency=node.frequency,
             tone=node.tone,
             owner=node.owner,
             affiliation=node.affiliation,

@@ -1,6 +1,10 @@
 """AllStarLink 持久化访问层。"""
 
 from .node_list_snapshot_repository import NodeListSnapshotRepository
+from .node_detail_backfill_repository import (
+    NodeDetailBackfillRepository,
+    NodeDetailBackfillSummary,
+)
 from .node_topology_repository import (
     NodeTopologyDimNodeRepository,
     NodeTopologyGraphRepository,
@@ -14,4 +18,6 @@ __all__ = [
     "NodeTopologyOdsRepository",
     "NodeTopologyRepositories",
     "NodeListSnapshotRepository",
+    "NodeDetailBackfillRepository",
+    "NodeDetailBackfillSummary",
 ]
