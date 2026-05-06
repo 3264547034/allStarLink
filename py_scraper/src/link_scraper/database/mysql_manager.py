@@ -150,3 +150,4 @@ class RelationalStorageManager(BaseDatabaseManager):
         except Exception as exc:
             logger.error("执行批量写入失败: %s", exc)
             raise
+

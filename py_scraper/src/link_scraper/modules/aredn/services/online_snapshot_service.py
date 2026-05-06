@@ -24,6 +24,7 @@ class ArednOnlineSnapshotService:
         self.repository = ArednOnlineSnapshotRepository(
             context.relational_storage_manager,
             context.graph_storage_manager,
+            clickhouse_manager=context.clickhouse_storage_manager,
         )
         self.topology_task_repository = Neo4jTopologyTaskRepository(context.relational_storage_manager)
         self.write_lock = Neo4jTopologyWriteLock(context.redis_client)

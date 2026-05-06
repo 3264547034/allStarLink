@@ -56,7 +56,10 @@ class BrandMeisterTalkgroupService:
         self.batch_size = max(1, context.settings.brandmeister.source.talkgroup_batch_size)
         self.parallel_workers = max(1, getattr(context.settings.brandmeister, "max_parallel_jobs", 1))
         self.redis_repository = BrandMeisterRedisRepository(context.redis_client)
-        self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
+        self.mysql_repository = BrandMeisterMySQLRepository(
+            context.relational_storage_manager,
+            context.clickhouse_storage_manager,
+        )
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
         self._flush_lock = asyncio.Lock()
         self._flush_error: Exception | None = None

@@ -1,10 +1,11 @@
-"""BrandMeister MySQL repository。"""
+"""BrandMeister repository — ODS → ClickHouse, DIM → MySQL. """
 
 from __future__ import annotations
 
 import json
 from decimal import Decimal
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from ..models.domain import (
     BrandMeisterClusterSnapshot,
@@ -14,14 +15,97 @@ from ..models.domain import (
     BrandMeisterTalkgroupSnapshot,
 )
 
+if TYPE_CHECKING:
+    from ....database.clickhouse_manager import ClickHouseStorageManager
+
 
 class BrandMeisterMySQLRepository:
-    """负责 BrandMeister MySQL 持久化。"""
+    """负责 BrandMeister 持久化：ODS 写入 ClickHouse，DIM 写入 MySQL。"""
 
     BATCH_SIZE = 500
 
-    def __init__(self, mysql_manager) -> None:
+    # ── CK ODS 表列定义 ─────────────────────────────────────────────
+    ODS_COL_COUNT = ["batch_no", "snapshot_time", "device_type", "count"]
+    ODS_COL_MASTER = [
+        "batch_no", "snapshot_time", "master_id", "country", "address",
+        "connections",
+    ]
+    ODS_COL_DEVICE = [
+        "batch_no", "snapshot_time", "node_id", "callsign", "device_type",
+        "hardware", "firmware", "terminal_type", "agent", "tx", "rx", "colorcode",
+        "status_code", "status_text", "master_id", "country", "lat", "lon", "city",
+        "website", "pep", "agl", "priorityDescription", "description", "extra",
+        "connection_info",
+    ]
+    ODS_COL_CLUSTER = [
+        "batch_no", "snapshot_time", "cluster_id", "name", "master_id",
+        "country", "talkgroup", "repeatersOnly", "connections",
+    ]
+    ODS_COL_TALKGROUP = [
+        "batch_no", "snapshot_time", "tg_id", "name", "connections",
+        "country", "connection_info",
+    ]
+    ODS_COL_RELATION = [
+        "batch_no", "snapshot_time", "tg_id", "device_id", "slot",
+        "relation_type", "source",
+    ]
+
+    # ── MySQL DIM 表 UPSERT 设置 ────────────────────────────────────
+    DIM_MASTER_UPSERT_SQL = (
+        "INSERT INTO dim_bm_master (batch_no, master_id, country, address, connections) "
+        "VALUES (:batch_no, :master_id, :country, :address, :connections) "
+        "ON DUPLICATE KEY UPDATE batch_no=VALUES(batch_no), country=VALUES(country), "
+        "address=VALUES(address), connections=VALUES(connections)"
+    )
+    DIM_DEVICE_UPSERT_SQL = (
+        "INSERT INTO dim_bm_device (batch_no, node_id, callsign, device_type, "
+        "hardware, firmware, terminal_type, country, continent, city, online, agent, "
+        "tx, rx, colorcode, status_code, status_text, master_id, lat, lon, "
+        "website, pep, agl, priorityDescription, description, extra) "
+        "VALUES (:batch_no, :node_id, :callsign, :device_type, "
+        ":hardware, :firmware, :terminal_type, :country, :continent, :city, :online, :agent, "
+        ":tx, :rx, :colorcode, :status_code, :status_text, :master_id, :lat, :lon, "
+        ":website, :pep, :agl, :priorityDescription, :description, :extra) "
+        "ON DUPLICATE KEY UPDATE "
+        "batch_no=VALUES(batch_no), callsign=VALUES(callsign), hardware=VALUES(hardware), "
+        "firmware=VALUES(firmware), terminal_type=VALUES(terminal_type), country=VALUES(country), "
+        "continent=VALUES(continent), city=VALUES(city), online=VALUES(online), agent=VALUES(agent), "
+        "tx=VALUES(tx), rx=VALUES(rx), colorcode=VALUES(colorcode), status_code=VALUES(status_code), "
+        "status_text=VALUES(status_text), master_id=VALUES(master_id), lat=VALUES(lat), lon=VALUES(lon), "
+        "website=VALUES(website), pep=VALUES(pep), agl=VALUES(agl), "
+        "priorityDescription=VALUES(priorityDescription), description=VALUES(description), extra=VALUES(extra)"
+    )
+    DIM_CLUSTER_UPSERT_SQL = (
+        "INSERT INTO dim_bm_cluster (batch_no, cluster_id, name, master_id, "
+        "country, talkgroup, repeatersOnly, connections) "
+        "VALUES (:batch_no, :cluster_id, :name, :master_id, "
+        ":country, :talkgroup, :repeatersOnly, :connections) "
+        "ON DUPLICATE KEY UPDATE batch_no=VALUES(batch_no), name=VALUES(name), "
+        "master_id=VALUES(master_id), country=VALUES(country), talkgroup=VALUES(talkgroup), "
+        "repeatersOnly=VALUES(repeatersOnly), connections=VALUES(connections)"
+    )
+    DIM_TALKGROUP_UPSERT_SQL = (
+        "INSERT INTO dim_bm_talkgroup (batch_no, tg_id, name, connections, country, lat, lon) "
+        "VALUES (:batch_no, :tg_id, :name, :connections, :country, :lat, :lon) "
+        "ON DUPLICATE KEY UPDATE batch_no=VALUES(batch_no), name=VALUES(name), "
+        "connections=VALUES(connections), country=VALUES(country), "
+        "lat=VALUES(lat), lon=VALUES(lon)"
+    )
+
+    def __init__(self, mysql_manager, clickhouse_manager: "ClickHouseStorageManager") -> None:
         self.mysql_manager = mysql_manager
+        self.clickhouse_manager = clickhouse_manager
+
+    # ── 写入辅助 ──────────────────────────────────────────────────────
+
+    async def _ck_insert_rows(self, table: str, columns: list[str], dict_rows: list[dict]) -> None:
+        """dict 行 → list-of-lists 批量写入 CK。"""
+        rows = []
+        for dr in dict_rows:
+            rows.append([dr.get(col) for col in columns])
+        await self.clickhouse_manager.insert_rows(table, rows, columns)
+
+    # ── persist_device_master_snapshot ─────────────────────────────
 
     async def persist_device_master_snapshot(
         self,
@@ -29,160 +113,51 @@ class BrandMeisterMySQLRepository:
         masters: list[BrandMeisterMasterSnapshot],
         count_records: list[dict],
     ) -> None:
-        statements: list[tuple[str, dict | list[dict]]] = [
-            ("UPDATE dim_bm_device SET online = 0", {}),
-        ]
-
+        # ODS → CK: ods_bm_device_online_count_all_1h
         if count_records:
-            self._append_batched_statement(
-                statements,
-                """
-                INSERT INTO ods_bm_device_online_count_all_1h
-                (batch_no, snapshot_time, device_type, `count`)
-                VALUES
-                (:batch_no, :snapshot_time, :device_type, :count)
-                ON DUPLICATE KEY UPDATE
-                 snapshot_time = VALUES(snapshot_time),
-                 `count` = VALUES(`count`),
-                 update_time = CURRENT_TIMESTAMP
-                """,
-                count_records,
-            )
+            count_rows = [
+                {"batch_no": cr["batch_no"], "snapshot_time": cr["snapshot_time"],
+                 "device_type": cr["device_type"], "count": cr["count"]}
+                for cr in count_records
+            ]
+            await self._ck_insert_rows("ods_bm_device_online_count_all_1h", self.ODS_COL_COUNT, count_rows)
 
+        # ODS → CK: ods_bm_master_all_1h
         if masters:
-            self._append_batched_statement(
-                statements,
-                """
-                INSERT INTO ods_bm_master_all_1h
-                (batch_no, snapshot_time, master_id, country, address, connections)
-                VALUES
-                (:batch_no, :snapshot_time, :master_id, :country, :address, :connections)
-                ON DUPLICATE KEY UPDATE
-                 snapshot_time = VALUES(snapshot_time),
-                 country = VALUES(country),
-                 address = VALUES(address),
-                 connections = VALUES(connections),
-                 update_time = CURRENT_TIMESTAMP
-                """,
-                [
-                    {
-                        "batch_no": master.batch_no,
-                        "snapshot_time": master.snapshot_time,
-                        "master_id": master.master_id,
-                        "country": master.country,
-                        "address": master.address,
-                        "connections": master.connections,
-                    }
-                    for master in masters
-                ],
-            )
-            self._append_batched_statement(
-                statements,
-                """
-                INSERT INTO dim_bm_master
-                (batch_no, master_id, country, address, connections)
-                VALUES
-                (:batch_no, :master_id, :country, :address, :connections)
-                ON DUPLICATE KEY UPDATE
-                 batch_no = VALUES(batch_no),
-                 country = VALUES(country),
-                 address = VALUES(address),
-                 connections = VALUES(connections),
-                 update_time = CURRENT_TIMESTAMP
-                """,
-                [
-                    {
-                        "batch_no": master.batch_no,
-                        "master_id": master.master_id,
-                        "country": master.country,
-                        "address": master.address,
-                        "connections": master.connections,
-                    }
-                    for master in masters
-                ],
-            )
+            master_rows = [
+                {"batch_no": int(m.batch_no) if m.batch_no else 0, "snapshot_time": m.snapshot_time,
+                 "master_id": m.master_id, "country": m.country, "address": m.address,
+                 "connections": m.connections}
+                for m in masters
+            ]
+            await self._ck_insert_rows("ods_bm_master_all_1h", self.ODS_COL_MASTER, master_rows)
 
+        # ODS → CK: ods_bm_device_all_1h
         if devices:
-            self._append_batched_statement(
-                statements,
-                """
-                INSERT INTO ods_bm_device_all_1h
-                (batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware, terminal_type,
-                 agent, tx, rx, colorcode, status_code, status_text, master_id, country, lat, lon, city,
-                 website, pep, agl, priorityDescription, description, extra)
-                VALUES
-                (:batch_no, :snapshot_time, :node_id, :callsign, :device_type, :hardware, :firmware, :terminal_type,
-                 :agent, :tx, :rx, :colorcode, :status_code, :status_text, :master_id, :country, :lat, :lon, :city,
-                 :website, :pep, :agl, :priorityDescription, :description, :extra)
-                ON DUPLICATE KEY UPDATE
-                 snapshot_time = VALUES(snapshot_time),
-                 callsign = VALUES(callsign),
-                 hardware = VALUES(hardware),
-                 firmware = VALUES(firmware),
-                 terminal_type = VALUES(terminal_type),
-                 agent = VALUES(agent),
-                 tx = VALUES(tx),
-                 rx = VALUES(rx),
-                 colorcode = VALUES(colorcode),
-                 status_code = VALUES(status_code),
-                 status_text = VALUES(status_text),
-                 master_id = VALUES(master_id),
-                 country = VALUES(country),
-                 lat = VALUES(lat),
-                 lon = VALUES(lon),
-                 city = VALUES(city),
-                 website = VALUES(website),
-                 pep = VALUES(pep),
-                 agl = VALUES(agl),
-                 priorityDescription = VALUES(priorityDescription),
-                 description = VALUES(description),
-                 extra = VALUES(extra),
-                 update_time = CURRENT_TIMESTAMP
-                """,
-                [self._device_params(device, include_snapshot=True) for device in devices],
-            )
-            self._append_batched_statement(
-                statements,
-                """
-                INSERT INTO dim_bm_device
-                (batch_no, node_id, callsign, device_type, hardware, firmware, terminal_type, country, continent,
-                 city, online, agent, tx, rx, colorcode, status_code, status_text, master_id, lat, lon, website,
-                 pep, agl, priorityDescription, description, extra)
-                VALUES
-                (:batch_no, :node_id, :callsign, :device_type, :hardware, :firmware, :terminal_type, :country, :continent,
-                 :city, :online, :agent, :tx, :rx, :colorcode, :status_code, :status_text, :master_id, :lat, :lon, :website,
-                 :pep, :agl, :priorityDescription, :description, :extra)
-                ON DUPLICATE KEY UPDATE
-                 batch_no = VALUES(batch_no),
-                 callsign = VALUES(callsign),
-                 hardware = VALUES(hardware),
-                 firmware = VALUES(firmware),
-                 terminal_type = VALUES(terminal_type),
-                 country = VALUES(country),
-                 continent = VALUES(continent),
-                 city = VALUES(city),
-                 online = VALUES(online),
-                 agent = VALUES(agent),
-                 tx = VALUES(tx),
-                 rx = VALUES(rx),
-                 colorcode = VALUES(colorcode),
-                 status_code = VALUES(status_code),
-                 status_text = VALUES(status_text),
-                 master_id = VALUES(master_id),
-                 lat = VALUES(lat),
-                 lon = VALUES(lon),
-                 website = VALUES(website),
-                 pep = VALUES(pep),
-                 agl = VALUES(agl),
-                 priorityDescription = VALUES(priorityDescription),
-                 description = VALUES(description),
-                 extra = VALUES(extra),
-                 update_time = CURRENT_TIMESTAMP
-                """,
-                [self._device_params(device, include_snapshot=False) for device in devices],
-            )
+            device_rows = [self._device_od_row(d) for d in devices]
+            await self._ck_insert_rows("ods_bm_device_all_1h", self.ODS_COL_DEVICE, device_rows)
 
-        await self.mysql_manager.execute_transaction(statements)
+        # DIM → MySQL: dim_bm_master（UPSERT）
+        if masters:
+            master_dim_rows = [
+                {"batch_no": int(m.batch_no) if m.batch_no else 0, "master_id": m.master_id,
+                 "country": m.country, "address": m.address, "connections": m.connections}
+                for m in masters
+            ]
+            for i in range(0, len(master_dim_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.DIM_MASTER_UPSERT_SQL, master_dim_rows[i:i + self.BATCH_SIZE],
+                )
+
+        # DIM → MySQL: dim_bm_device（UPSERT）
+        if devices:
+            device_dim_rows = [self._device_dim_row(d) for d in devices]
+            for i in range(0, len(device_dim_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.DIM_DEVICE_UPSERT_SQL, device_dim_rows[i:i + self.BATCH_SIZE],
+                )
+
+    # ── persist_cluster_snapshot ───────────────────────────────────
 
     async def persist_cluster_snapshot(
         self,
@@ -191,46 +166,30 @@ class BrandMeisterMySQLRepository:
         if not clusters:
             return
 
-        statements: list[tuple[str, dict | list[dict]]] = []
-        self._append_batched_statement(
-            statements,
-            """
-            INSERT INTO ods_bm_cluster_all_1h
-            (batch_no, snapshot_time, cluster_id, name, master_id, country, talkgroup, repeatersOnly, connections)
-            VALUES
-            (:batch_no, :snapshot_time, :cluster_id, :name, :master_id, :country, :talkgroup, :repeatersOnly, :connections)
-            ON DUPLICATE KEY UPDATE
-             snapshot_time = VALUES(snapshot_time),
-             name = VALUES(name),
-             master_id = VALUES(master_id),
-             country = VALUES(country),
-             talkgroup = VALUES(talkgroup),
-             repeatersOnly = VALUES(repeatersOnly),
-             connections = VALUES(connections),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            [self._cluster_params(cluster, include_snapshot=True) for cluster in clusters],
-        )
-        self._append_batched_statement(
-            statements,
-            """
-            INSERT INTO dim_bm_cluster
-            (batch_no, cluster_id, name, master_id, country, talkgroup, repeatersOnly, connections)
-            VALUES
-            (:batch_no, :cluster_id, :name, :master_id, :country, :talkgroup, :repeatersOnly, :connections)
-            ON DUPLICATE KEY UPDATE
-             batch_no = VALUES(batch_no),
-             name = VALUES(name),
-             master_id = VALUES(master_id),
-             country = VALUES(country),
-             talkgroup = VALUES(talkgroup),
-             repeatersOnly = VALUES(repeatersOnly),
-             connections = VALUES(connections),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            [self._cluster_params(cluster, include_snapshot=False) for cluster in clusters],
-        )
-        await self.mysql_manager.execute_transaction(statements)
+        # ODS → CK: ods_bm_cluster_all_1h
+        cluster_rows = [
+            {"batch_no": int(c.batch_no) if c.batch_no else 0, "snapshot_time": c.snapshot_time,
+             "cluster_id": c.cluster_id, "name": c.name, "master_id": c.master_id,
+             "country": c.country, "talkgroup": c.talkgroup,
+             "repeatersOnly": c.repeaters_only, "connections": c.connections}
+            for c in clusters
+        ]
+        await self._ck_insert_rows("ods_bm_cluster_all_1h", self.ODS_COL_CLUSTER, cluster_rows)
+
+        # DIM → MySQL: dim_bm_cluster（UPSERT）
+        cluster_dim_rows = [
+            {"batch_no": int(c.batch_no) if c.batch_no else 0, "cluster_id": c.cluster_id,
+             "name": c.name, "master_id": c.master_id, "country": c.country,
+             "talkgroup": c.talkgroup, "repeatersOnly": c.repeaters_only,
+             "connections": c.connections}
+            for c in clusters
+        ]
+        for i in range(0, len(cluster_dim_rows), self.BATCH_SIZE):
+            await self.mysql_manager.execute_many(
+                self.DIM_CLUSTER_UPSERT_SQL, cluster_dim_rows[i:i + self.BATCH_SIZE],
+            )
+
+    # ── upsert_talkgroup_snapshots ─────────────────────────────────
 
     async def upsert_talkgroup_snapshot(self, talkgroup: BrandMeisterTalkgroupSnapshot) -> None:
         await self.upsert_talkgroup_snapshots([talkgroup])
@@ -243,43 +202,42 @@ class BrandMeisterMySQLRepository:
         if not talkgroups:
             return
 
-        statements: list[tuple[str, dict | list[dict]]] = []
-        self._append_batched_statement(
-            statements,
-            """
-            INSERT INTO ods_bm_talkgroup_all_1h
-            (batch_no, snapshot_time, tg_id, name, connections, country, connection_info)
-            VALUES
-            (:batch_no, :snapshot_time, :tg_id, :name, :connections, :country, :connection_info)
-            ON DUPLICATE KEY UPDATE
-             snapshot_time = VALUES(snapshot_time),
-             name = VALUES(name),
-             connections = VALUES(connections),
-             country = VALUES(country),
-             connection_info = VALUES(connection_info),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            [self._talkgroup_params(talkgroup, include_snapshot=True) for talkgroup in talkgroups],
-        )
-        self._append_batched_statement(
-            statements,
-            """
-            INSERT INTO dim_bm_talkgroup
-            (batch_no, tg_id, name, connections, country)
-            VALUES
-            (:batch_no, :tg_id, :name, :connections, :country)
-            ON DUPLICATE KEY UPDATE
-             batch_no = VALUES(batch_no),
-             name = VALUES(name),
-             connections = VALUES(connections),
-             country = VALUES(country),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            [self._talkgroup_params(talkgroup, include_snapshot=False) for talkgroup in talkgroups],
-        )
+        # ODS → CK: ods_bm_talkgroup_all_1h
+        tg_rows = [
+            {"batch_no": int(tg.batch_no) if tg.batch_no else 0, "snapshot_time": tg.snapshot_time,
+             "tg_id": tg.tg_id, "name": tg.name, "connections": tg.connections,
+             "country": tg.country, "connection_info": "{}"}
+            for tg in talkgroups
+        ]
+        await self._ck_insert_rows("ods_bm_talkgroup_all_1h", self.ODS_COL_TALKGROUP, tg_rows)
+
+        # ODS → CK: ods_bm_talkgroup_device_relation_all_1h
         if relations:
-            self._append_talkgroup_device_relation_statements(statements, relations)
-        await self.mysql_manager.execute_transaction(statements)
+            rel_rows = [
+                {"batch_no": int(r.batch_no) if r.batch_no else 0,
+                 "snapshot_time": self._parse_start_time(r),
+                 "tg_id": r.tg_id, "device_id": r.device_id,
+                 "slot": r.slot if r.slot is not None else -1,
+                 "relation_type": r.relation_type, "source": r.source}
+                for r in relations
+            ]
+            await self._ck_insert_rows(
+                "ods_bm_talkgroup_device_relation_all_1h", self.ODS_COL_RELATION, rel_rows,
+            )
+
+        # DIM → MySQL: dim_bm_talkgroup（UPSERT）
+        tg_dim_rows = [
+            {"batch_no": int(tg.batch_no) if tg.batch_no else 0, "tg_id": tg.tg_id,
+             "name": tg.name, "connections": tg.connections,
+             "country": tg.country, "lat": None, "lon": None}
+            for tg in talkgroups
+        ]
+        for i in range(0, len(tg_dim_rows), self.BATCH_SIZE):
+            await self.mysql_manager.execute_many(
+                self.DIM_TALKGROUP_UPSERT_SQL, tg_dim_rows[i:i + self.BATCH_SIZE],
+            )
+
+    # ── upsert_talkgroup_device_relations ──────────────────────────
 
     async def upsert_talkgroup_device_relations(
         self,
@@ -288,118 +246,29 @@ class BrandMeisterMySQLRepository:
         if not relations:
             return
 
-        statements: list[tuple[str, dict | list[dict]]] = []
-        self._append_talkgroup_device_relation_statements(statements, relations)
-        await self.mysql_manager.execute_transaction(statements)
-
-    def _append_talkgroup_device_relation_statements(
-        self,
-        statements: list[tuple[str, dict | list[dict]]],
-        relations: list[BrandMeisterRelationSnapshot],
-    ) -> None:
-        self._append_batched_statement(
-            statements,
-            """
-            INSERT INTO ods_bm_talkgroup_device_relation_all_1h
-            (batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source)
-            VALUES
-            (:batch_no, :snapshot_time, :tg_id, :device_id, :slot, :relation_type, :source)
-            ON DUPLICATE KEY UPDATE
-             snapshot_time = VALUES(snapshot_time),
-             relation_type = VALUES(relation_type),
-             source = VALUES(source),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            [self._talkgroup_device_relation_params(relation) for relation in relations],
+        rel_rows = [
+            {"batch_no": int(r.batch_no) if r.batch_no else 0,
+             "snapshot_time": self._parse_start_time(r),
+             "tg_id": r.tg_id, "device_id": r.device_id,
+             "slot": r.slot if r.slot is not None else -1,
+             "relation_type": r.relation_type, "source": r.source}
+            for r in relations
+        ]
+        await self._ck_insert_rows(
+            "ods_bm_talkgroup_device_relation_all_1h", self.ODS_COL_RELATION, rel_rows,
         )
 
-    @staticmethod
-    def _device_params(device: BrandMeisterDeviceSnapshot, include_snapshot: bool) -> dict:
-        params = {
-            "batch_no": device.batch_no,
-            "node_id": device.node_id,
-            "callsign": device.callsign,
-            "device_type": device.device_type,
-            "hardware": device.hardware,
-            "firmware": device.firmware,
-            "terminal_type": device.terminal_type,
-            "country": device.country,
-            "continent": device.continent,
-            "city": device.city,
-            "online": device.online,
-            "agent": device.agent,
-            "tx": device.tx,
-            "rx": device.rx,
-            "colorcode": device.colorcode,
-            "status_code": device.status_code,
-            "status_text": device.status_text,
-            "master_id": device.master_id,
-            "lat": device.lat,
-            "lon": device.lon,
-            "website": device.website,
-            "pep": device.pep,
-            "agl": device.agl,
-            "priorityDescription": device.priority_description,
-            "description": device.description,
-            "extra": json.dumps(device.extra, ensure_ascii=True),
-        }
-        if include_snapshot:
-            params["snapshot_time"] = device.snapshot_time
-        return params
-
-    @staticmethod
-    def _cluster_params(cluster: BrandMeisterClusterSnapshot, include_snapshot: bool) -> dict:
-        params = {
-            "batch_no": cluster.batch_no,
-            "cluster_id": cluster.cluster_id,
-            "name": cluster.name,
-            "master_id": cluster.master_id,
-            "country": cluster.country,
-            "talkgroup": cluster.talkgroup,
-            "repeatersOnly": cluster.repeaters_only,
-            "connections": cluster.connections,
-        }
-        if include_snapshot:
-            params["snapshot_time"] = cluster.snapshot_time
-        return params
-
-    @staticmethod
-    def _talkgroup_params(talkgroup: BrandMeisterTalkgroupSnapshot, include_snapshot: bool) -> dict:
-        params = {
-            "batch_no": talkgroup.batch_no,
-            "tg_id": talkgroup.tg_id,
-            "name": talkgroup.name,
-            "connections": talkgroup.connections,
-            "country": talkgroup.country,
-            "connection_info": None,
-        }
-        if include_snapshot:
-            params["snapshot_time"] = talkgroup.snapshot_time
-        return params
-
-    @staticmethod
-    def _talkgroup_device_relation_params(relation: BrandMeisterRelationSnapshot) -> dict:
-        return {
-            "batch_no": relation.batch_no,
-            "snapshot_time": relation.start_time,
-            "tg_id": relation.tg_id,
-            "device_id": relation.device_id,
-            "slot": relation.slot if relation.slot is not None else -1,
-            "relation_type": relation.relation_type,
-            "source": relation.source,
-        }
+    # ── load 方法（从 MySQL 读取 ODS 数据） ──────────────────────────
 
     async def load_device_snapshots(self, batch_no: str) -> list[BrandMeisterDeviceSnapshot]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware,
-                   terminal_type, country, city, agent, tx, rx, colorcode, status_code,
-                   status_text, master_id, lat, lon, website, pep, agl,
-                   priorityDescription, description, extra
-            FROM ods_bm_device_all_1h
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware,
+                      terminal_type, country, city, agent, tx, rx, colorcode, status_code,
+                      status_text, master_id, lat, lon, website, pep, agl,
+                      priorityDescription, description, extra
+               FROM ods_bm_device_all_1h
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no)},
         ) or []
         return [
             BrandMeisterDeviceSnapshot(
@@ -433,13 +302,11 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_master_snapshots(self, batch_no: str) -> list[BrandMeisterMasterSnapshot]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT batch_no, snapshot_time, master_id, country, address, connections
-            FROM ods_bm_master_all_1h
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT batch_no, snapshot_time, master_id, country, address, connections
+               FROM ods_bm_master_all_1h
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no)},
         ) or []
         return [
             BrandMeisterMasterSnapshot(
@@ -454,14 +321,12 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_cluster_snapshots(self, batch_no: str) -> list[BrandMeisterClusterSnapshot]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT batch_no, snapshot_time, cluster_id, name, master_id, country,
-                   talkgroup, repeatersOnly, connections
-            FROM ods_bm_cluster_all_1h
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT batch_no, snapshot_time, cluster_id, name, master_id, country,
+                      talkgroup, repeatersOnly, connections
+               FROM ods_bm_cluster_all_1h
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no)},
         ) or []
         return [
             BrandMeisterClusterSnapshot(
@@ -479,13 +344,11 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_talkgroup_snapshots(self, batch_no: str) -> list[BrandMeisterTalkgroupSnapshot]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT batch_no, snapshot_time, tg_id, name, connections, country
-            FROM ods_bm_talkgroup_all_1h
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT batch_no, snapshot_time, tg_id, name, connections, country
+               FROM ods_bm_talkgroup_all_1h
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no)},
         ) or []
         return [
             BrandMeisterTalkgroupSnapshot(
@@ -500,13 +363,11 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_talkgroup_device_relations(self, batch_no: str) -> list[BrandMeisterRelationSnapshot]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source
-            FROM ods_bm_talkgroup_device_relation_all_1h
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source
+               FROM ods_bm_talkgroup_device_relation_all_1h
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no)},
         ) or []
         return [
             BrandMeisterRelationSnapshot(
@@ -528,6 +389,80 @@ class BrandMeisterMySQLRepository:
             )
             for row in rows
         ]
+
+    # ── MySQL 行构建 ───────────────────────────────────────────────
+
+    def _device_od_row(self, d: BrandMeisterDeviceSnapshot) -> dict:
+        return {
+            "batch_no": int(d.batch_no) if d.batch_no else 0,
+            "snapshot_time": d.snapshot_time,
+            "node_id": d.node_id,
+            "callsign": d.callsign,
+            "device_type": d.device_type,
+            "hardware": d.hardware,
+            "firmware": d.firmware,
+            "terminal_type": d.terminal_type,
+            "agent": d.agent,
+            "tx": d.tx,
+            "rx": d.rx,
+            "colorcode": d.colorcode,
+            "status_code": d.status_code,
+            "status_text": d.status_text,
+            "master_id": d.master_id,
+            "country": d.country,
+            "lat": d.lat,
+            "lon": d.lon,
+            "city": d.city,
+            "website": d.website,
+            "pep": d.pep,
+            "agl": d.agl,
+            "priorityDescription": d.priority_description,
+            "description": d.description,
+            "extra": json.dumps(d.extra, ensure_ascii=True) if d.extra else "{}",
+            "connection_info": "{}",
+        }
+
+    def _device_dim_row(self, d: BrandMeisterDeviceSnapshot) -> dict:
+        return {
+            "batch_no": int(d.batch_no) if d.batch_no else 0,
+            "node_id": d.node_id,
+            "callsign": d.callsign,
+            "device_type": d.device_type,
+            "hardware": d.hardware,
+            "firmware": d.firmware,
+            "terminal_type": d.terminal_type,
+            "country": d.country,
+            "continent": d.continent,
+            "city": d.city,
+            "online": d.online,
+            "agent": d.agent,
+            "tx": d.tx,
+            "rx": d.rx,
+            "colorcode": d.colorcode,
+            "status_code": d.status_code,
+            "status_text": d.status_text,
+            "master_id": d.master_id,
+            "lat": d.lat,
+            "lon": d.lon,
+            "website": d.website,
+            "pep": d.pep,
+            "agl": d.agl,
+            "priorityDescription": d.priority_description,
+            "description": d.description,
+            "extra": json.dumps(d.extra, ensure_ascii=True) if d.extra else "{}",
+        }
+
+    # ── 静态工具 ───────────────────────────────────────────────────
+
+    @staticmethod
+    def _parse_start_time(r: BrandMeisterRelationSnapshot) -> datetime:
+        """`BrandMeisterRelationSnapshot.start_time` 是 str，转为 datetime 供 CK DateTime 列使用。"""
+        if isinstance(r.start_time, datetime):
+            return r.start_time
+        try:
+            return datetime.fromisoformat(r.start_time)
+        except (TypeError, ValueError):
+            return datetime.now()
 
     @staticmethod
     def _load_json(value, default):

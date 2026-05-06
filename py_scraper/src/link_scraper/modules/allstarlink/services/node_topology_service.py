@@ -5,9 +5,7 @@ from dataclasses import dataclass
 from ....app.context import AppContext
 from ....sources import SourceComponents, build_source_components
 from ..repositories.node_topology_repository import (
-    NodeTopologyDimNodeRepository,
     NodeTopologyGraphRepository,
-    NodeTopologyOdsRepository,
     NodeTopologyRepositories,
 )
 from ..repositories.node_list_snapshot_repository import NodeListSnapshotRepository
@@ -52,10 +50,10 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     """装配 `node_topology` 任务运行时依赖。"""
 
     source_components = build_source_components("allstarlink", context.settings)
-    repositories = NodeTopologyRepositories(
-        graph=NodeTopologyGraphRepository(context.graph_storage_manager),
-        dim_node=NodeTopologyDimNodeRepository(context.relational_storage_manager),
-        ods=NodeTopologyOdsRepository(context.relational_storage_manager),
+    repositories = NodeTopologyRepositories.build(
+        graph_manager=context.graph_storage_manager,
+        mysql_manager=context.relational_storage_manager,
+        clickhouse_manager=context.clickhouse_storage_manager,
     )
 
     fetch_service = NodeTopologyFetchService(source_components.client)
@@ -65,6 +63,7 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     snapshot_repository = NodeListSnapshotRepository(
         context.redis_client,
         context.relational_storage_manager,
+        clickhouse_manager=context.clickhouse_storage_manager,
     )
     graph_sync_service = None
     if context.settings.enable_graph_sync:
@@ -72,6 +71,7 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
             repositories,
             snapshot_repository,
             context.redis_client,
+            context.relational_storage_manager,
         )
 
     # 1. 使用共享请求协调器统一控制请求启动节奏和并发数。

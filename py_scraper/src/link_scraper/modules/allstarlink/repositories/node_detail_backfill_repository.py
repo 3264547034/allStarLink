@@ -34,17 +34,15 @@ class NodeDetailBackfillRepository:
         self.dim_node_repository = NodeTopologyDimNodeRepository(mysql_manager)
 
     async def list_stale_node_ids(self, stale_after_hours: int) -> list[int]:
-        """查询超过指定时间未更新的节点。"""
+        """查询超过指定时间未更新的节点（MySQL 查询，以 update_time 作为 last_info_sync_time 代理）。"""
 
         rows = await self.mysql_manager.execute_query(
-            """
-            SELECT node_id
-            FROM dim_asl_node_detail
-            WHERE last_info_sync_time IS NULL
-               OR last_info_sync_time < :stale_before
-            ORDER BY last_info_sync_time ASC, node_id ASC
-            """,
-            {"stale_before": datetime.now() - timedelta(hours=stale_after_hours)},
+            """SELECT node_id
+               FROM dim_asl_node_detail
+               WHERE update_time IS NULL
+                  OR update_time < NOW() - INTERVAL :hours HOUR
+               ORDER BY update_time ASC, node_id ASC""",
+            {"hours": stale_after_hours},
         ) or []
         return [int(row["node_id"]) for row in rows if row.get("node_id") is not None]
 

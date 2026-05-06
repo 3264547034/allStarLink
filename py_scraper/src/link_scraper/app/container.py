@@ -5,6 +5,7 @@ Infrastructure container for building and closing the application context.
 import redis.asyncio as redis
 
 from ..config.settings import Settings
+from ..database.clickhouse_manager import ClickHouseStorageManager
 from ..database.mysql_manager import RelationalStorageManager
 from ..database.neo4j_manager import GraphStorageManager
 from ..task_queue.priority_queue import RedisPriorityQueue
@@ -27,6 +28,15 @@ class AppContainer:
             db=self.settings.redis.db,
             decode_responses=True,
         )
+
+        clickhouse_storage_manager = ClickHouseStorageManager(
+            host=self.settings.clickhouse.host,
+            port=self.settings.clickhouse.port,
+            user=self.settings.clickhouse.user,
+            password=self.settings.clickhouse.password,
+            database=self.settings.clickhouse.database,
+        )
+        await clickhouse_storage_manager.connect()
 
         graph_storage_manager = None
         if self.settings.enable_graph_sync:
@@ -71,6 +81,7 @@ class AppContainer:
             settings=self.settings,
             redis_client=redis_client,
             relational_storage_manager=relational_storage_manager,
+            clickhouse_storage_manager=clickhouse_storage_manager,
             graph_storage_manager=graph_storage_manager,
             priority_queue=priority_queue,
             allstarlink_rate_limiter=allstarlink_rate_limiter,
@@ -85,4 +96,5 @@ class AppContainer:
         await context.redis_client.close()
         if context.graph_storage_manager is not None:
             await context.graph_storage_manager.close()
+        await context.clickhouse_storage_manager.close()
         await context.relational_storage_manager.close()

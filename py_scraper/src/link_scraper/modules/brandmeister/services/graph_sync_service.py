@@ -22,7 +22,10 @@ class BrandMeisterGraphSyncService:
     SUPPORTED_TASKS = {"device_master", "cluster", "talkgroup"}
     def __init__(self, context) -> None:
         self.context = context
-        self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
+        self.mysql_repository = BrandMeisterMySQLRepository(
+            context.relational_storage_manager,
+            context.clickhouse_storage_manager,
+        )
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
         self.topology_task_repository = Neo4jTopologyTaskRepository(context.relational_storage_manager)
         self.write_lock = Neo4jTopologyWriteLock(context.redis_client)

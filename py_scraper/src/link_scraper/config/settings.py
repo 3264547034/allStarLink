@@ -29,6 +29,15 @@ class MySQLConfig:
 
 
 @dataclass
+class ClickHouseConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    database: str
+
+
+@dataclass
 class NetworkRuntimeConfig:
     """跨 source 共享的网络访问控制参数。"""
 
@@ -97,7 +106,7 @@ class NodeDetailBackfillTaskConfig:
 
     enabled: bool
     mode: str
-    consume_interval_seconds: int = 30
+    consume_interval_seconds: int = 5
     stale_after_hours: int = 24
     reschedule_after_hours: int = 24
     timeout_seconds: float | None = None
@@ -175,6 +184,7 @@ class SchedulerConfig:
 @dataclass
 class Settings:
     neo4j: Neo4jConfig
+    clickhouse: ClickHouseConfig
     redis: RedisConfig
     mysql: MySQLConfig
     network: NetworkRuntimeConfig
@@ -216,6 +226,13 @@ class Settings:
                 password=os.getenv("MYSQL_PASSWORD", "0595"),
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
                 charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
+            ),
+            clickhouse=ClickHouseConfig(
+                host=os.getenv("CLICKHOUSE_HOST", "120.55.68.52"),
+                port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
+                user=os.getenv("CLICKHOUSE_USER", "default"),
+                password=os.getenv("CLICKHOUSE_PASSWORD", "0595"),
+                database=os.getenv("CLICKHOUSE_DATABASE", "allstarlink"),
             ),
             network=NetworkRuntimeConfig(
                 rate_limit=int(os.getenv("RATE_LIMIT", "60")),
@@ -331,7 +348,7 @@ class Settings:
                         ).strip().lower()
                         or "continuous",
                         consume_interval_seconds=int(
-                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_CONSUME_INTERVAL_SECONDS", "30")
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_CONSUME_INTERVAL_SECONDS", "5")
                         ),
                         stale_after_hours=int(
                             os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_STALE_AFTER_HOURS", "24")

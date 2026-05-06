@@ -1,16 +1,18 @@
 """`node_topology` 任务的数据访问实现。"""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 import json
 import logging
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, Any, List
 
 from ..mappers import DimNodeMapper, GraphMapper, OdsMapper
 from ..models.domain import CanonicalNodeBundle
 from ..models.record import GraphConnectionRecord, GraphNodeRecord, OdsNodeDetailRecord
 
 if TYPE_CHECKING:
+    from ....database.clickhouse_manager import ClickHouseStorageManager
     from ....database.mysql_manager import RelationalStorageManager
     from ....database.neo4j_manager import GraphStorageManager
     from ..models.record import DimNodeRecord
@@ -282,7 +284,24 @@ class NodeTopologyGraphRepository:
 
 
 class NodeTopologyDimNodeRepository:
-    """封装 `node_topology` 任务的维表写入语义。"""
+    """封装 `node_topology` 任务的维表 MySQL UPSERT 语义。"""
+
+    DIM_TABLE = "dim_asl_node_detail"
+
+    # MySQL dim_asl_node_detail UPSERT 列（不含 last_info_sync_time，MySQL 无该列）
+    DIM_COLUMNS = [
+        "node_id", "node_type", "callsign", "frequency", "tone", "owner",
+        "affiliation", "site_name", "features", "affiliation_type",
+        "country", "continent", "is_active", "last_seen", "node_rank",
+        "mobility_type", "first_seen_at", "latitude", "longitude",
+        "location_desc", "is_mobile", "app_version", "is_bridge",
+        "access_webtransceiver", "ip_address", "timezone_offset", "is_nnx",
+        "hardware_type", "total_keyups", "history_total_keyups",
+        "total_tx_time", "history_tx_time", "avg_talk_length",
+        "access_telephoneportal", "access_functionlist",
+        "access_reverseautopatch", "seqno", "timeout", "apprptuptime",
+        "totalexecdcommands", "max_uptime", "current_link_count", "city",
+    ]
 
     def __init__(self, mysql_manager: "RelationalStorageManager") -> None:
         self.mysql_manager = mysql_manager
@@ -302,11 +321,11 @@ class NodeTopologyDimNodeRepository:
             return
 
         params = {
-            "node_id": node.node_id,
+            "node_id": int(node.node_id),
             "node_type": node.node_type,
             "callsign": node.callsign if node.callsign else None,
             "frequency": node.frequency if node.frequency else None,
-            "tone": node.tone,
+            "tone": str(node.tone) if node.tone is not None else None,
             "owner": node.owner if node.owner else None,
             "affiliation": node.affiliation if node.affiliation else None,
             "site_name": node.site_name if node.site_name else None,
@@ -322,9 +341,9 @@ class NodeTopologyDimNodeRepository:
             "latitude": node.lat,
             "longitude": node.lon,
             "location_desc": node.location_desc if node.location_desc else None,
-            "is_mobile": 1 if node.is_mobile else 0 if node.is_mobile is not None else None,
+            "is_mobile": 1 if node.is_mobile else 0,
             "app_version": node.app_version if node.app_version else None,
-            "is_bridge": 1 if node.is_bridge else 0 if node.is_bridge is not None else None,
+            "is_bridge": 1 if node.is_bridge else 0,
             "access_webtransceiver": 1 if node.access_webtransceiver else 0,
             "ip_address": node.ip_address if node.ip_address else None,
             "timezone_offset": node.timezone_offset,
@@ -334,82 +353,59 @@ class NodeTopologyDimNodeRepository:
             "history_total_keyups": node.history_total_keyups if node.history_total_keyups is not None else 0,
             "total_tx_time": node.total_tx_time if node.total_tx_time is not None else 0,
             "history_tx_time": node.history_tx_time if node.history_tx_time is not None else 0,
+            "avg_talk_length": 0,
             "access_telephoneportal": 1 if node.access_telephoneportal else 0,
             "access_functionlist": 1 if node.access_functionlist else 0,
             "access_reverseautopatch": 1 if node.access_reverseautopatch else 0,
             "seqno": node.seqno if node.seqno is not None else 0,
             "timeout": node.timeout if node.timeout is not None else 0,
+            "apprptuptime": node.apprptuptime if node.apprptuptime is not None else 0,
             "totalexecdcommands": node.totalexecdcommands if node.totalexecdcommands is not None else 0,
-            "apprptuptime": node.apprptuptime,
-            "current_link_count": node.current_link_count,
+            "max_uptime": 0,
+            "current_link_count": node.current_link_count if update_current_link_count else 0,
+            "city": None,
         }
-        set_clauses = [
-            "node_type = :node_type",
-            "callsign = :callsign",
-            "frequency = :frequency",
-            "tone = :tone",
-            "owner = :owner",
-            "affiliation = :affiliation",
-            "site_name = :site_name",
-            "features = :features",
-            "affiliation_type = :affiliation_type",
-            "country = :country",
-            "continent = :continent",
-            "is_active = :is_active",
-            "last_seen = :last_seen",
-            "node_rank = :node_rank",
-            "mobility_type = :mobility_type",
-            "first_seen_at = :first_seen_at",
-            "latitude = :latitude",
-            "longitude = :longitude",
-            "location_desc = :location_desc",
-            "is_mobile = :is_mobile",
-            "app_version = :app_version",
-            "is_bridge = :is_bridge",
-            "access_webtransceiver = :access_webtransceiver",
-            "ip_address = :ip_address",
-            "timezone_offset = :timezone_offset",
-            "is_nnx = :is_nnx",
-            "hardware_type = :hardware_type",
-            "total_keyups = :total_keyups",
-            "history_total_keyups = :history_total_keyups",
-            "total_tx_time = :total_tx_time",
-            "history_tx_time = :history_tx_time",
-            "access_telephoneportal = :access_telephoneportal",
-            "access_functionlist = :access_functionlist",
-            "access_reverseautopatch = :access_reverseautopatch",
-            "seqno = :seqno",
-            "timeout = :timeout",
-            "totalexecdcommands = :totalexecdcommands",
-            "last_info_sync_time = CURRENT_TIMESTAMP",
-        ]
-        if node.apprptuptime is not None:
-            set_clauses.append("apprptuptime = :apprptuptime")
-        if update_current_link_count:
-            set_clauses.append("current_link_count = :current_link_count")
 
-        await self.mysql_manager.execute_statement(
-            f"""
-            UPDATE dim_asl_node_detail SET
-            {", ".join(set_clauses)}
-            WHERE node_id = :node_id
-            """,
-            params,
+        cols = ", ".join(self.DIM_COLUMNS)
+        placeholders = ", ".join(f":{col}" for col in self.DIM_COLUMNS)
+        update_cols_str = ", ".join(f"{col}=VALUES({col})" for col in self.DIM_COLUMNS)
+        sql = (
+            f"INSERT INTO {self.DIM_TABLE} ({cols}) "
+            f"VALUES ({placeholders}) "
+            f"ON DUPLICATE KEY UPDATE {update_cols_str}"
         )
+        await self.mysql_manager.execute_statement(sql, params)
 class NodeTopologyOdsRepository:
-    """封装 `node_topology` 任务的 ODS 写入语义。"""
+    """封装 `node_topology` 任务的 ODS ClickHouse 写入语义。"""
 
-    def __init__(self, mysql_manager: "RelationalStorageManager") -> None:
-        self.mysql_manager = mysql_manager
+    ODS_TABLE = "ods_asl_node_detail"
+    ODS_BATCH_SIZE = 50
+
+    # CK ods_asl_node_detail 列
+    ODS_COLUMNS = [
+        "node_id", "node_type", "callsign", "frequency", "tone", "affiliation",
+        "site_name", "is_active", "last_seen",
+        "latitude", "longitude", "app_version", "ip", "timezone_offset",
+        "is_nnx", "total_keyups", "total_tx_time", "access_webtransceiver",
+        "access_telephoneportal", "access_functionlist", "access_reverseautopatch",
+        "seqno", "timeout", "apprptuptime", "total_execd_commands", "max_uptime",
+        "current_link_count", "linked_nodes", "links", "port", "batch_no", "connection_info",
+    ]
+
+    def __init__(self, clickhouse_manager: "ClickHouseStorageManager") -> None:
+        self.clickhouse_manager = clickhouse_manager
+        self._ods_buffer: list[list] = []
+        self._ods_lock = asyncio.Lock()
 
     async def insert_detail(self, detail: OdsNodeDetailRecord) -> None:
+        """追加一条 ODS 明细到缓冲区，超阈值时自动批量 flush。"""
         if not detail.validate():
             logger.warning("ODS record 校验失败，跳过写入: %s", detail.node_id)
             return
 
         params = {
             "node_id": detail.node_id,
-            "node_type": detail.node_type,
+            "node_type": detail.node_type or "allstarlink",
             "callsign": detail.callsign,
             "frequency": detail.frequency,
             "tone": detail.tone,
@@ -441,71 +437,41 @@ class NodeTopologyOdsRepository:
             "batch_no": int(detail.batch_no) if detail.batch_no is not None else None,
             "connection_info": json.dumps(detail.connection_info, ensure_ascii=True) if detail.connection_info else None,
         }
-        await self.mysql_manager.execute_statement(
-            """
-            INSERT INTO ods_asl_node_detail
-            (node_id, node_type, callsign, frequency, tone, affiliation, site_name,
-             is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
-             is_nnx, total_keyups, total_tx_time, access_webtransceiver,
-             access_telephoneportal, access_functionlist, access_reverseautopatch,
-             seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
-             current_link_count, linked_nodes, links, port, batch_no, connection_info)
-            VALUES
-            (:node_id, :node_type, :callsign, :frequency, :tone, :affiliation, :site_name,
-             :is_active, :last_seen, :latitude, :longitude, :app_version, :ip, :timezone_offset,
-             :is_nnx, :total_keyups, :total_tx_time, :access_webtransceiver,
-             :access_telephoneportal, :access_functionlist, :access_reverseautopatch,
-             :seqno, :timeout, :apprptuptime, :total_execd_commands, :max_uptime,
-             :current_link_count, :linked_nodes, :links, :port, :batch_no, :connection_info)
-            ON DUPLICATE KEY UPDATE
-             node_type = VALUES(node_type),
-             callsign = VALUES(callsign),
-             frequency = VALUES(frequency),
-             tone = VALUES(tone),
-             affiliation = VALUES(affiliation),
-             site_name = VALUES(site_name),
-             is_active = VALUES(is_active),
-             last_seen = VALUES(last_seen),
-             latitude = VALUES(latitude),
-             longitude = VALUES(longitude),
-             app_version = VALUES(app_version),
-             ip = VALUES(ip),
-             timezone_offset = VALUES(timezone_offset),
-             is_nnx = VALUES(is_nnx),
-             total_keyups = VALUES(total_keyups),
-             total_tx_time = VALUES(total_tx_time),
-             access_webtransceiver = VALUES(access_webtransceiver),
-             access_telephoneportal = VALUES(access_telephoneportal),
-             access_functionlist = VALUES(access_functionlist),
-             access_reverseautopatch = VALUES(access_reverseautopatch),
-             seqno = VALUES(seqno),
-             timeout = VALUES(timeout),
-             apprptuptime = VALUES(apprptuptime),
-             total_execd_commands = VALUES(total_execd_commands),
-             max_uptime = VALUES(max_uptime),
-             current_link_count = VALUES(current_link_count),
-             linked_nodes = VALUES(linked_nodes),
-             links = VALUES(links),
-             port = VALUES(port),
-             connection_info = VALUES(connection_info),
-             update_time = CURRENT_TIMESTAMP
-            """,
-            params,
+
+        async with self._ods_lock:
+            self._ods_buffer.append(params)
+            if len(self._ods_buffer) >= self.ODS_BATCH_SIZE:
+                await self._flush_ods_buffer()
+
+    async def flush_ods(self) -> None:
+        """强制刷写剩余缓冲的 ODS 行。"""
+        async with self._ods_lock:
+            if self._ods_buffer:
+                count = len(self._ods_buffer)
+                await self._flush_ods_buffer()
+                logger.info("node_topology: ODS 缓冲区强制刷写完成 rows=%s", count)
+
+    async def _flush_ods_buffer(self) -> None:
+        # dict params → list-of-lists for CK insert_rows
+        rows = []
+        for params in self._ods_buffer:
+            rows.append([params.get(col) for col in self.ODS_COLUMNS])
+        await self.clickhouse_manager.insert_rows(
+            self.ODS_TABLE, rows, self.ODS_COLUMNS,
         )
+        self._ods_buffer = []
 
     async def load_batch_details(self, batch_no: str) -> list[OdsNodeDetailRecord]:
-        rows = await self.mysql_manager.execute_query(
-            """
-            SELECT node_id, node_type, callsign, frequency, tone, affiliation, site_name,
-                   is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
-                   is_nnx, total_keyups, total_tx_time, access_webtransceiver,
-                   access_telephoneportal, access_functionlist, access_reverseautopatch,
-                   seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
-                   current_link_count, linked_nodes, links, port, batch_no, connection_info
-            FROM ods_asl_node_detail
-            WHERE batch_no = :batch_no
-            """,
-            {"batch_no": batch_no},
+        rows = await self.clickhouse_manager.query(
+            """SELECT node_id, node_type, callsign, frequency, tone, affiliation, site_name,
+                      is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
+                      is_nnx, total_keyups, total_tx_time, access_webtransceiver,
+                      access_telephoneportal, access_functionlist, access_reverseautopatch,
+                      seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
+                      current_link_count, linked_nodes, links, port, batch_no, connection_info
+               FROM ods_asl_node_detail
+               WHERE batch_no = {batch_no:Int64}""",
+            {"batch_no": int(batch_no) if batch_no.isdigit() else 0},
         ) or []
         return [self._row_to_detail(row) for row in rows]
 
@@ -565,6 +531,15 @@ class NodeTopologyRepositories:
     dim_node: NodeTopologyDimNodeRepository
     ods: NodeTopologyOdsRepository
 
+    @classmethod
+    def build(cls, graph_manager, mysql_manager, clickhouse_manager) -> "NodeTopologyRepositories":
+        """工厂方法：统一构建三个子 repository。"""
+        return cls(
+            graph=NodeTopologyGraphRepository(graph_manager),
+            dim_node=NodeTopologyDimNodeRepository(mysql_manager),
+            ods=NodeTopologyOdsRepository(clickhouse_manager),
+        )
+
     async def upsert_primary_graph_node(self, bundle: CanonicalNodeBundle) -> None:
         await self.graph.upsert_node(GraphMapper.map_node(bundle.primary_node))
 
@@ -591,6 +566,9 @@ class NodeTopologyRepositories:
     async def upsert_dim_nodes(self, bundle: CanonicalNodeBundle) -> None:
         await self.dim_node.update_node(DimNodeMapper.map_node(bundle.primary_node))
         for linked_node in bundle.linked_nodes:
+            # 非数字 node_id 说明不是 ASL 节点，跳过 dim 表写入
+            if not linked_node.node_id or not linked_node.node_id.isdigit():
+                continue
             await self.dim_node.update_node(
                 DimNodeMapper.map_node(linked_node),
                 update_current_link_count=False,
@@ -598,6 +576,9 @@ class NodeTopologyRepositories:
 
     async def write_ods_snapshot(self, bundle: CanonicalNodeBundle) -> None:
         await self.ods.insert_detail(OdsMapper.map_bundle(bundle))
+
+    async def flush_ods(self) -> None:
+        await self.ods.flush_ods()
 
     async def delete_offline_node(self, node_id: str, batch_no: str | None) -> bool:
         return await self.graph.delete_node_by_unique_id(f"{node_id}_{batch_no}")

@@ -24,11 +24,12 @@ class NodeTopologyGraphSyncService:
         repositories: NodeTopologyRepositories,
         node_list_repository: NodeListSnapshotRepository,
         redis_client,
+        mysql_manager,
     ) -> None:
         self.repositories = repositories
         self.node_list_repository = node_list_repository
         self.redis_client = redis_client
-        self.topology_task_repository = Neo4jTopologyTaskRepository(node_list_repository.mysql_manager)
+        self.topology_task_repository = Neo4jTopologyTaskRepository(mysql_manager)
         self.write_lock = Neo4jTopologyWriteLock(redis_client)
 
     async def sync_batch(self, batch_no: str) -> None:
