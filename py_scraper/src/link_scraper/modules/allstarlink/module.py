@@ -3,6 +3,7 @@
 from ...app.context import AppContext
 from ...app.contracts import ScheduledJob
 from .jobs.node_list_snapshot_job import NodeListSnapshotJob
+from .jobs.node_detail_backfill_job import NodeDetailBackfillJob
 from .jobs.node_online_count_job import NodeOnlineCountJob
 from .jobs.node_topology_job import NodeTopologyJob
 
@@ -24,5 +25,8 @@ class AllStarLinkModule:
 
         if task_settings.node_online_count.enabled:
             jobs.append(NodeOnlineCountJob(context))
+
+        if task_settings.node_detail_backfill.enabled:
+            jobs.append(NodeDetailBackfillJob(context))
 
         return jobs

@@ -24,6 +24,7 @@ class ArednOnlineSnapshotService:
         self.repository = ArednOnlineSnapshotRepository(
             context.relational_storage_manager,
             context.graph_storage_manager,
+            clickhouse_manager=context.clickhouse_storage_manager,
         )
         self.topology_task_repository = Neo4jTopologyTaskRepository(context.relational_storage_manager)
         self.write_lock = Neo4jTopologyWriteLock(context.redis_client)
@@ -57,20 +58,21 @@ class ArednOnlineSnapshotService:
             dim_records,
         )
 
-        lock_token = await self.write_lock.acquire(f"{batch_no}:aredn:online_snapshot")
-        try:
-            await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
-            await self.topology_task_repository.mark_success(batch_no, "aredn", "online_snapshot")
-        except Exception as exc:
-            await self.topology_task_repository.mark_failed(
-                batch_no,
-                "aredn",
-                "online_snapshot",
-                f"{type(exc).__name__}: {exc}",
-            )
-            logger.error("aredn.online_snapshot: Neo4j 拓扑构建失败 batch_no=%s error=%s", batch_no, exc, exc_info=True)
-        finally:
-            await self.write_lock.release(lock_token)
+        if self.context.settings.enable_graph_sync:
+            lock_token = await self.write_lock.acquire(f"{batch_no}:aredn:online_snapshot")
+            try:
+                await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
+                await self.topology_task_repository.mark_success(batch_no, "aredn", "online_snapshot")
+            except Exception as exc:
+                await self.topology_task_repository.mark_failed(
+                    batch_no,
+                    "aredn",
+                    "online_snapshot",
+                    f"{type(exc).__name__}: {exc}",
+                )
+                logger.error("aredn.online_snapshot: Neo4j 拓扑构建失败 batch_no=%s error=%s", batch_no, exc, exc_info=True)
+            finally:
+                await self.write_lock.release(lock_token)
         logger.info(
             "aredn.online_snapshot: 批次同步完成 batch_no=%s nodes=%s links=%s",
             batch_no,

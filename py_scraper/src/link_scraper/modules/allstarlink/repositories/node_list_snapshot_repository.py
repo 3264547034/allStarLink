@@ -4,10 +4,39 @@ import json
 import logging
 from dataclasses import asdict
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from ..models.domain import NodeListSnapshot, NodeOnlineListItem
 
+if TYPE_CHECKING:
+    from ....database.clickhouse_manager import ClickHouseStorageManager
+
 logger = logging.getLogger(__name__)
+
+# dim_asl_node_detail MySQL UPSERT 列（不含 last_info_sync_time、create_time、update_time）
+DIM_ASL_MYSQL_COLUMNS = [
+    "node_id", "node_type", "callsign", "frequency", "tone", "owner",
+    "affiliation", "site_name", "features", "affiliation_type",
+    "country", "continent", "is_active", "last_seen", "node_rank",
+    "mobility_type", "first_seen_at", "latitude", "longitude",
+    "location_desc", "is_mobile", "app_version", "is_bridge",
+    "access_webtransceiver", "ip_address", "timezone_offset", "is_nnx",
+    "hardware_type", "total_keyups", "history_total_keyups",
+    "total_tx_time", "history_tx_time", "avg_talk_length",
+    "access_telephoneportal", "access_functionlist",
+    "access_reverseautopatch", "seqno", "timeout", "apprptuptime",
+    "totalexecdcommands", "max_uptime", "current_link_count", "city",
+]
+
+# dim_asl_node_detail UPSERT SQL
+_DIM_UPSERT_COLS = ", ".join(DIM_ASL_MYSQL_COLUMNS)
+_DIM_UPSERT_PLACEHOLDERS = ", ".join(f":{col}" for col in DIM_ASL_MYSQL_COLUMNS)
+_DIM_UPSERT_SQL = (
+    f"INSERT INTO dim_asl_node_detail ({_DIM_UPSERT_COLS}) "
+    f"VALUES ({_DIM_UPSERT_PLACEHOLDERS}) "
+    f"ON DUPLICATE KEY UPDATE "
+    + ", ".join(f"{col}=VALUES({col})" for col in DIM_ASL_MYSQL_COLUMNS)
+)
 
 
 class NodeListSnapshotRepository:
@@ -15,9 +44,18 @@ class NodeListSnapshotRepository:
 
     BATCH_SIZE = 500
 
-    def __init__(self, redis_client, mysql_manager) -> None:
+    # MySQL ods_asl_node_online_list 列（省略 id 自增、create_time/update_time 自动）
+    ODS_COLUMNS = [
+        "node_id", "batch_no", "callsign", "frequency", "tone",
+        "location", "country", "site_name", "affiliation", "connections",
+        "latitude", "longitude",
+    ]
+    ODS_TABLE = "ods_asl_node_online_list"
+
+    def __init__(self, redis_client, mysql_manager, clickhouse_manager: "ClickHouseStorageManager | None" = None) -> None:
         self.redis_client = redis_client
         self.mysql_manager = mysql_manager
+        self.clickhouse_manager = clickhouse_manager
         self.snapshot_key = "allstarlink:node_list_snapshot:last_summary"
 
     async def save(self, snapshot: NodeListSnapshot) -> None:
@@ -69,82 +107,48 @@ class NodeListSnapshotRepository:
         await self.save(updated)
         return updated
 
+    # ── online_list ───────────────────────────────────────────────
+
     async def insert_online_list(self, items: list[NodeOnlineListItem]) -> None:
         if not items:
             return
 
-        current_batch_no = items[0].batch_no
-        query = """
-            INSERT INTO ods_asl_node_online_list
-            (node_id, batch_no, callsign, frequency, tone, location, country,
-             site_name, affiliation, connections, latitude, longitude)
-            VALUES
-            (:node_id, :batch_no, :callsign, :frequency, :tone, :location, :country,
-             :site_name, :affiliation, :connections, :latitude, :longitude)
-            ON DUPLICATE KEY UPDATE
-             callsign = VALUES(callsign),
-             frequency = VALUES(frequency),
-             tone = VALUES(tone),
-             location = VALUES(location),
-             country = VALUES(country),
-             site_name = VALUES(site_name),
-             affiliation = VALUES(affiliation),
-             connections = VALUES(connections),
-             latitude = VALUES(latitude),
-             longitude = VALUES(longitude),
-             update_time = CURRENT_TIMESTAMP
-        """
-        params_list = [
-            {
-                "node_id": item.node_id,
-                "batch_no": item.batch_no,
-                "callsign": item.callsign,
-                "frequency": item.frequency,
-                "tone": item.tone,
-                "location": item.location,
-                "country": item.country,
-                "site_name": item.site_name,
-                "affiliation": item.affiliation,
-                "connections": item.connections,
-                "latitude": item.latitude,
-                "longitude": item.longitude,
-            }
+        rows = [
+            [
+                item.node_id, item.batch_no, item.callsign, item.frequency,
+                item.tone, item.location, item.country, item.site_name,
+                item.affiliation, item.connections,
+                item.latitude if item.latitude is not None else 999.0,
+                item.longitude if item.longitude is not None else 999.0,
+            ]
             for item in items
         ]
+        await self.clickhouse_manager.insert_rows(self.ODS_TABLE, rows, self.ODS_COLUMNS)
 
-        statements: list[tuple[str, dict | list[dict]]]= [
-            (
-                """
-                DELETE FROM ods_asl_node_online_list
-                WHERE batch_no = :batch_no
-                """,
-                {"batch_no": current_batch_no},
-            )
-        ]
-        for index in range(0, len(params_list), self.BATCH_SIZE):
-            statements.append((query, params_list[index:index + self.BATCH_SIZE]))
-
-        await self.mysql_manager.execute_transaction(statements)
         logger.info(
-            "node_list_snapshot: online_list replaced for batch_no=%s total=%s",
-            current_batch_no,
-            len(params_list),
+            "node_list_snapshot: online_list written to ClickHouse batch_no=%s total=%s",
+            items[0].batch_no,
+            len(items),
         )
 
+    # ── dim geo ───────────────────────────────────────────────────
+
     async def get_dim_nodes_geo_map(self, items: list[NodeOnlineListItem]) -> dict[int, dict]:
-        """Bulk fetch current geo fields from dim_asl_nodes_detail."""
+        """Bulk fetch current geo fields from dim_asl_node_detail (MySQL 查询)."""
 
         if not items:
             return {}
 
         node_ids = sorted({int(item.node_id) for item in items})
-        node_ids_sql = ",".join(str(node_id) for node_id in node_ids)
-        query = f"""
-            SELECT node_id, latitude, longitude, country, continent, city
-            FROM dim_asl_nodes_detail
-            WHERE node_id IN ({node_ids_sql})
-        """
-        rows = await self.mysql_manager.execute_query(query) or []
+        # SQLite-esque :param doesn't work for IN lists; build placeholders dynamically
+        placeholders = ", ".join(f":nid_{i}" for i in range(len(node_ids)))
+        params = {f"nid_{i}": nid for i, nid in enumerate(node_ids)}
+        rows = await self.mysql_manager.execute_query(
+            f"""SELECT node_id, latitude, longitude, country, continent, city
+                FROM dim_asl_node_detail
+                WHERE node_id IN ({placeholders})""",
+            params,
+        ) or []
         result = {
             int(row["node_id"]): {
                 "latitude": row.get("latitude"),
@@ -156,25 +160,45 @@ class NodeListSnapshotRepository:
             for row in rows
         }
         logger.info(
-            "node_list_snapshot: dim_asl_nodes_detail geo queried online_nodes=%s matched=%s",
+            "node_list_snapshot: dim_asl_node_detail geo queried online_nodes=%s matched=%s",
             len(node_ids),
             len(result),
         )
         return result
 
-    async def update_dim_nodes_geo(self, items: list[NodeOnlineListItem]) -> None:
-        query = """
-            UPDATE dim_asl_nodes_detail
-            SET latitude = :latitude,
-                longitude = :longitude,
-                country = :country,
-                continent = :continent,
-                city = :city
-            WHERE node_id = :node_id
+    # ── dim merge/upsert ──────────────────────────────────────────
+
+    async def batch_merge_dim_asl(self, updates: dict[int, dict]) -> None:
+        """不预读、直接对整个 node_id 行做 MySQL UPSERT。
+
+        Args:
+            updates: {node_id: {field: value, ...}} 部分字段更新字典。
         """
-        params_list = [
-            {
-                "node_id": item.node_id,
+        if not updates:
+            return
+
+        params_list = []
+        for node_id, field_updates in updates.items():
+            params = {"node_id": node_id, "node_type": "allstarlink"}
+            # 只保留 DIM_ASL_MYSQL_COLUMNS 中的字段，避免传入未定义的列
+            for col in DIM_ASL_MYSQL_COLUMNS:
+                if col in ("node_id", "node_type"):
+                    continue
+                params[col] = field_updates.get(col)
+            params_list.append(params)
+
+        for i in range(0, len(params_list), self.BATCH_SIZE):
+            batch = params_list[i:i + self.BATCH_SIZE]
+            await self.mysql_manager.execute_many(_DIM_UPSERT_SQL, batch)
+
+        logger.info(
+            "node_list_snapshot: dim_asl_node_detail upsert total=%s",
+            len(params_list),
+        )
+
+    async def update_dim_nodes_geo(self, items: list[NodeOnlineListItem]) -> None:
+        updates = {
+            int(item.node_id): {
                 "latitude": item.latitude,
                 "longitude": item.longitude,
                 "country": item.geo_country_code,
@@ -182,32 +206,11 @@ class NodeListSnapshotRepository:
                 "city": item.city,
             }
             for item in items
-        ]
-        await self._execute_many_in_batches(
-            query,
-            params_list,
-            log_prefix="node_list_snapshot: dim_asl_nodes_detail geo batch update",
-        )
+        }
+        await self.batch_merge_dim_asl(updates)
 
-    async def _execute_many_in_batches(
-        self,
-        query: str,
-        params_list: list[dict],
-        log_prefix: str,
-    ) -> None:
-        if not params_list:
+    async def upsert_online_list_stubs(self, items: list[NodeOnlineListItem]) -> None:
+        """由 graph sync 调用：将拓扑中发现的关联节点以 stub 形式写入 online_list。"""
+        if not items:
             return
-
-        total = len(params_list)
-        total_batches = (total + self.BATCH_SIZE - 1) // self.BATCH_SIZE
-        for index in range(0, total, self.BATCH_SIZE):
-            batch = params_list[index:index + self.BATCH_SIZE]
-            batch_no = index // self.BATCH_SIZE + 1
-            await self.mysql_manager.execute_many(query, batch)
-            logger.info(
-                "%s batch=%s/%s size=%s",
-                log_prefix,
-                batch_no,
-                total_batches,
-                len(batch),
-            )
+        await self.insert_online_list(items)

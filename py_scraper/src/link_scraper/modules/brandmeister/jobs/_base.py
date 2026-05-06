@@ -66,6 +66,9 @@ class BrandMeisterBaseJob:
         logger.info("%s：任务停止", self.name)
 
     async def _sync_graph_if_ready(self, batch_no: str) -> None:
+        if not self.context.settings.enable_graph_sync:
+            return
+
         from ..services.graph_sync_service import BrandMeisterGraphSyncService
 
         await BrandMeisterGraphSyncService(self.context).sync_if_ready(batch_no, self.task_name)

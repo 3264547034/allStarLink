@@ -26,6 +26,7 @@ class NodeListSnapshotService:
         self.repository = NodeListSnapshotRepository(
             context.redis_client,
             context.relational_storage_manager,
+            clickhouse_manager=context.clickhouse_storage_manager,
         )
         self.geo_enricher = GeoEnricher(context.redis_client)
 
@@ -83,7 +84,7 @@ class NodeListSnapshotService:
         )
         await self.repository.save(snapshot)
 
-        await self._batch_update_mysql_link_status(nodes)
+        await self._batch_update_link_status(nodes)
         await self._refresh_topology_queue(nodes)
 
         if items:
@@ -92,7 +93,7 @@ class NodeListSnapshotService:
             if geo_changed_items:
                 await self.repository.update_dim_nodes_geo(geo_changed_items)
             else:
-                logger.info("node_list_snapshot: 本轮无地理字段变化，跳过 dim_asl_nodes_detail geo 更新")
+                logger.info("node_list_snapshot: 本轮无地理字段变化，跳过 dim_asl_node_detail geo 更新")
 
         logger.info(
             "Captured node list snapshot: source=%s batch_no=%s status=%s node_count=%s connected_nodes=%s",
@@ -104,33 +105,27 @@ class NodeListSnapshotService:
         )
         return snapshot
 
-    async def _batch_update_mysql_link_status(self, nodes: list[dict]) -> None:
+    async def _batch_update_link_status(self, nodes: list[dict]) -> None:
+        """批量更新 dim_asl_node_detail 的连接数、最后在线时间和活跃状态（CK 预读合并）。"""
         if not nodes:
             return
 
-        total_nodes = len(nodes)
-        total_batches = (total_nodes + self.BATCH_SIZE - 1) // self.BATCH_SIZE
-        for index in range(0, total_nodes, self.BATCH_SIZE):
+        now = datetime.now()
+        total_batches = (len(nodes) + self.BATCH_SIZE - 1) // self.BATCH_SIZE
+        for index in range(0, len(nodes), self.BATCH_SIZE):
             batch = nodes[index:index + self.BATCH_SIZE]
             batch_num = index // self.BATCH_SIZE + 1
-            node_ids = [str(node["node_id"]) for node in batch]
-            case_when_sql = "".join(
-                f"WHEN {node['node_id']} THEN {int(node.get('link_count', 0) or 0)} "
+            updates = {
+                int(node["node_id"]): {
+                    "current_link_count": int(node.get("link_count", 0) or 0),
+                    "last_seen": now,
+                    "is_active": 1,
+                }
                 for node in batch
-            )
-            query = f"""
-                UPDATE dim_asl_nodes_detail
-                SET current_link_count = CASE node_id
-                    {case_when_sql}
-                    ELSE current_link_count
-                END,
-                last_seen = NOW(),
-                is_active = 1
-                WHERE node_id IN ({','.join(node_ids)})
-            """
-            await self.context.relational_storage_manager.execute_query(query)
+            }
+            await self.repository.batch_merge_dim_asl(updates)
             logger.info(
-                "node_list_snapshot: MySQL link_count updated batch=%s/%s size=%s",
+                "node_list_snapshot: dim_asl_node_detail link_status updated batch=%s/%s size=%s",
                 batch_num,
                 total_batches,
                 len(batch),
@@ -177,7 +172,7 @@ class NodeListSnapshotService:
         if not items:
             return []
 
-        # 1. 批量读取 dim_asl_nodes_detail 当前地理字段，避免逐条查库。
+        # 1. 批量读取 dim_asl_node_detail 当前地理字段，避免逐条查库。
         current_geo_map = await self.repository.get_dim_nodes_geo_map(items)
 
         # 2. 逐条比较经纬度与地理增强字段，只保留确实发生变化的节点。

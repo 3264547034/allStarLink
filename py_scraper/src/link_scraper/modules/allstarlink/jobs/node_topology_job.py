@@ -26,6 +26,7 @@ class NodeTopologyJob:
         self.snapshot_repository = NodeListSnapshotRepository(
             context.redis_client,
             context.relational_storage_manager,
+            clickhouse_manager=context.clickhouse_storage_manager,
         )
         self.state = NodeTopologyRuntimeState()
         self._running = False

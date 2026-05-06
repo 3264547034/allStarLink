@@ -5,6 +5,7 @@ Infrastructure container for building and closing the application context.
 import redis.asyncio as redis
 
 from ..config.settings import Settings
+from ..database.clickhouse_manager import ClickHouseStorageManager
 from ..database.mysql_manager import RelationalStorageManager
 from ..database.neo4j_manager import GraphStorageManager
 from ..task_queue.priority_queue import RedisPriorityQueue
@@ -28,12 +29,23 @@ class AppContainer:
             decode_responses=True,
         )
 
-        graph_storage_manager = GraphStorageManager(
-            uri=self.settings.neo4j.uri,
-            user=self.settings.neo4j.user,
-            password=self.settings.neo4j.password,
+        clickhouse_storage_manager = ClickHouseStorageManager(
+            host=self.settings.clickhouse.host,
+            port=self.settings.clickhouse.port,
+            user=self.settings.clickhouse.user,
+            password=self.settings.clickhouse.password,
+            database=self.settings.clickhouse.database,
         )
-        await graph_storage_manager.connect()
+        await clickhouse_storage_manager.connect()
+
+        graph_storage_manager = None
+        if self.settings.enable_graph_sync:
+            graph_storage_manager = GraphStorageManager(
+                uri=self.settings.neo4j.uri,
+                user=self.settings.neo4j.user,
+                password=self.settings.neo4j.password,
+            )
+            await graph_storage_manager.connect()
 
         relational_storage_manager = RelationalStorageManager(
             host=self.settings.mysql.host,
@@ -69,6 +81,7 @@ class AppContainer:
             settings=self.settings,
             redis_client=redis_client,
             relational_storage_manager=relational_storage_manager,
+            clickhouse_storage_manager=clickhouse_storage_manager,
             graph_storage_manager=graph_storage_manager,
             priority_queue=priority_queue,
             allstarlink_rate_limiter=allstarlink_rate_limiter,
@@ -81,5 +94,7 @@ class AppContainer:
     async def close_context(self, context: AppContext) -> None:
         # 关闭顺序与构建顺序相反，避免任务退出时引用已关闭的底层连接。
         await context.redis_client.close()
-        await context.graph_storage_manager.close()
+        if context.graph_storage_manager is not None:
+            await context.graph_storage_manager.close()
+        await context.clickhouse_storage_manager.close()
         await context.relational_storage_manager.close()

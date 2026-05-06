@@ -29,6 +29,15 @@ class MySQLConfig:
 
 
 @dataclass
+class ClickHouseConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    database: str
+
+
+@dataclass
 class NetworkRuntimeConfig:
     """跨 source 共享的网络访问控制参数。"""
 
@@ -92,12 +101,27 @@ class TaskScheduleConfig:
 
 
 @dataclass
+class NodeDetailBackfillTaskConfig:
+    """ASL 节点详情补全任务配置。"""
+
+    enabled: bool
+    mode: str
+    consume_interval_seconds: int = 5
+    stale_after_hours: int = 24
+    reschedule_after_hours: int = 24
+    timeout_seconds: float | None = None
+    cooldown_seconds: float = 30.0
+    max_consecutive_failures: int = 3
+
+
+@dataclass
 class AllStarLinkTasksConfig:
     """AllStarLink 下各任务的配置集合。"""
 
     node_topology: TaskScheduleConfig
     node_list_snapshot: TaskScheduleConfig
     node_online_count: TaskScheduleConfig
+    node_detail_backfill: NodeDetailBackfillTaskConfig
 
 
 @dataclass
@@ -160,6 +184,7 @@ class SchedulerConfig:
 @dataclass
 class Settings:
     neo4j: Neo4jConfig
+    clickhouse: ClickHouseConfig
     redis: RedisConfig
     mysql: MySQLConfig
     network: NetworkRuntimeConfig
@@ -170,6 +195,7 @@ class Settings:
     brandmeister: BrandmeisterRuntimeConfig
     source_name: str
     enabled_modules: tuple[str, ...]
+    enable_graph_sync: bool
 
     @classmethod
     def load(cls) -> "Settings":
@@ -200,6 +226,13 @@ class Settings:
                 password=os.getenv("MYSQL_PASSWORD", "0595"),
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
                 charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
+            ),
+            clickhouse=ClickHouseConfig(
+                host=os.getenv("CLICKHOUSE_HOST", "120.55.68.52"),
+                port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
+                user=os.getenv("CLICKHOUSE_USER", "default"),
+                password=os.getenv("CLICKHOUSE_PASSWORD", "0595"),
+                database=os.getenv("CLICKHOUSE_DATABASE", "allstarlink"),
             ),
             network=NetworkRuntimeConfig(
                 rate_limit=int(os.getenv("RATE_LIMIT", "60")),
@@ -305,6 +338,36 @@ class Settings:
                         ),
                         max_consecutive_failures=int(
                             os.getenv("ALLSTARLINK_NODE_ONLINE_COUNT_MAX_CONSECUTIVE_FAILURES", "3")
+                        ),
+                    ),
+                    node_detail_backfill=NodeDetailBackfillTaskConfig(
+                        enabled=_read_bool_env("ALLSTARLINK_NODE_DETAIL_BACKFILL_ENABLED", True),
+                        mode=os.getenv(
+                            "ALLSTARLINK_NODE_DETAIL_BACKFILL_MODE",
+                            "continuous",
+                        ).strip().lower()
+                        or "continuous",
+                        consume_interval_seconds=int(
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_CONSUME_INTERVAL_SECONDS", "5")
+                        ),
+                        stale_after_hours=int(
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_STALE_AFTER_HOURS", "24")
+                        ),
+                        reschedule_after_hours=int(
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_RESCHEDULE_AFTER_HOURS", "24")
+                        ),
+                        timeout_seconds=float(
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_TIMEOUT_SECONDS", "0")
+                        )
+                        or None,
+                        cooldown_seconds=float(
+                            os.getenv("ALLSTARLINK_NODE_DETAIL_BACKFILL_COOLDOWN_SECONDS", "30")
+                        ),
+                        max_consecutive_failures=int(
+                            os.getenv(
+                                "ALLSTARLINK_NODE_DETAIL_BACKFILL_MAX_CONSECUTIVE_FAILURES",
+                                "3",
+                            )
                         ),
                     ),
                 ),
@@ -414,6 +477,7 @@ class Settings:
             ),
             source_name=source_name,
             enabled_modules=enabled_modules,
+            enable_graph_sync=_read_bool_env("ENABLE_GRAPH_SYNC", True),
         )
 
 

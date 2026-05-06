@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ..models.record import (
@@ -13,6 +14,7 @@ from ..models.record import (
 )
 
 if TYPE_CHECKING:
+    from ....database.clickhouse_manager import ClickHouseStorageManager
     from ....database.mysql_manager import RelationalStorageManager
     from ....database.neo4j_manager import GraphStorageManager
 
@@ -30,14 +32,38 @@ class ArednOnlineSnapshotRepository:
 
     GRAPH_NODE_BATCH_SIZE = 500
     GRAPH_LINK_BATCH_SIZE = 1000
+    BATCH_SIZE = 500
+
+    # dim_aredn_node_detail MySQL 列（id 自增、create_time/update_time 自动）
+    AREDN_DIM_COLUMNS = [
+        "name", "callsign", "online", "lat", "lon", "mlat", "mlon",
+        "gridsquare", "country", "continent", "city", "lastseen", "firstseen",
+        "device_model", "board_id", "hardware", "firmware_mfg", "firmware_version",
+        "mesh_gateway", "mesh_supernode", "description", "active_tunnel_count",
+        "legacy_tunnel_count", "wireguard_tunnel_count", "rf_status", "rf_mode",
+        "uptime", "dtdlink_ip", "freememory", "node_details", "tunnels", "meshrf",
+        "sysinfo", "interfaces", "batch_no",
+    ]
+
+    # dim_aredn_node_detail UPSERT SQL（以 name 为唯一键）
+    _DIM_COLS_STR = ", ".join(AREDN_DIM_COLUMNS)
+    _DIM_PLACEHOLDERS = ", ".join(f":{col}" for col in AREDN_DIM_COLUMNS)
+    _DIM_UPSERT_SQL = (
+        f"INSERT INTO dim_aredn_node_detail ({_DIM_COLS_STR}) "
+        f"VALUES ({_DIM_PLACEHOLDERS}) "
+        f"ON DUPLICATE KEY UPDATE "
+        + ", ".join(f"{col}=VALUES({col})" for col in AREDN_DIM_COLUMNS)
+    )
 
     def __init__(
         self,
         mysql_manager: "RelationalStorageManager",
         neo4j_manager: "GraphStorageManager",
+        clickhouse_manager: "ClickHouseStorageManager | None" = None,
     ) -> None:
         self.mysql_manager = mysql_manager
         self.neo4j_manager = neo4j_manager
+        self.clickhouse_manager = clickhouse_manager
 
     async def persist_mysql_snapshot(
         self,
@@ -45,195 +71,94 @@ class ArednOnlineSnapshotRepository:
         detail_records: list[ArednOnlineDetailRecord],
         dim_records: list[ArednDimDetailRecord],
     ) -> None:
-        current_batch_no = next(
-            (
-                record.batch_no
-                for record in detail_records
-                if record.validate()
-            ),
-            None,
-        )
-        statements: list[tuple[str, dict]] = [
-            (
-                """
-                INSERT INTO ods_aredn_node_online_count
-                (`count`, `timestamp`)
-                VALUES
-                (:count, :timestamp)
-                """,
-                {
-                    "count": count_record.count,
-                    "timestamp": count_record.timestamp,
-                },
-            )
-        ]
-
-        if current_batch_no is not None:
-            statements.append(
-                (
-                    """
-                    DELETE FROM ods_aredn_node_online_details
-                    WHERE batch_no = :batch_no
-                    """,
-                    {"batch_no": current_batch_no},
-                )
-            )
-
-        statements.append(
-            (
-                """
-                UPDATE dim_aredn_nodes_detail
-                SET online = 0
-                """,
-                {},
-            )
+        # 1. CK: ods_aredn_node_online_count
+        await self.clickhouse_manager.insert_rows(
+            "ods_aredn_node_online_count",
+            [[count_record.count, count_record.timestamp]],
+            ["count", "timestamp"],
         )
 
+        # 2. CK: ods_aredn_node_online_details
+        detail_rows = []
         for record in detail_records:
             if not record.validate():
                 continue
-            statements.append(
-                (
-                    """
-                    INSERT INTO ods_aredn_node_online_details
-                    (name, callsign, node_details, tunnels, lat, lon, mlat, mlon,
-                     gridsquare, meshrf, sysinfo, interfaces, link_info, connection_info, lastseen, firstseen, batch_no)
-                    VALUES
-                    (:name, :callsign, :node_details, :tunnels, :lat, :lon, :mlat, :mlon,
-                     :gridsquare, :meshrf, :sysinfo, :interfaces, :link_info, :connection_info, :lastseen, :firstseen, :batch_no)
-                    """,
-                    {
-                        "name": record.name,
-                        "callsign": record.callsign,
-                        "node_details": json.dumps(record.node_details, ensure_ascii=True),
-                        "tunnels": json.dumps(record.tunnels, ensure_ascii=True),
-                        "lat": record.lat,
-                        "lon": record.lon,
-                        "mlat": record.mlat,
-                        "mlon": record.mlon,
-                        "gridsquare": record.gridsquare,
-                        "meshrf": json.dumps(record.meshrf, ensure_ascii=True),
-                        "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True),
-                        "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
-                        "link_info": json.dumps(record.link_info, ensure_ascii=True),
-                        "connection_info": (
-                            json.dumps(record.connection_info, ensure_ascii=True)
-                            if record.connection_info
-                            else None
-                        ),
-                        "lastseen": record.lastseen,
-                        "firstseen": record.firstseen,
-                        "batch_no": record.batch_no,
-                    },
-                )
+            detail_rows.append([
+                record.name,
+                record.callsign,
+                json.dumps(record.node_details, ensure_ascii=True) if record.node_details else "{}",
+                json.dumps(record.tunnels, ensure_ascii=True) if record.tunnels else "{}",
+                record.lat,
+                record.lon,
+                record.mlat,
+                record.mlon,
+                record.gridsquare,
+                json.dumps(record.meshrf, ensure_ascii=True) if record.meshrf else "{}",
+                json.dumps(record.sysinfo, ensure_ascii=True) if record.sysinfo else "{}",
+                json.dumps(record.interfaces, ensure_ascii=True) if record.interfaces else "[]",
+                json.dumps(record.link_info, ensure_ascii=True) if record.link_info else "{}",
+                record.lastseen,
+                record.firstseen,
+                record.batch_no,
+                json.dumps(record.connection_info, ensure_ascii=True) if record.connection_info else "{}",
+            ])
+        if detail_rows:
+            detail_cols = [
+                "name", "callsign", "node_details", "tunnels", "lat", "lon",
+                "mlat", "mlon", "gridsquare", "meshrf", "sysinfo", "interfaces",
+                "link_info", "lastseen", "firstseen", "batch_no", "connection_info",
+            ]
+            await self.clickhouse_manager.insert_rows(
+                "ods_aredn_node_online_details", detail_rows, detail_cols,
             )
 
+        # 3. MySQL: dim_aredn_node_detail（UPSERT，以 name 唯一键）
+        dim_params = []
         for record in dim_records:
             if not record.validate():
                 continue
-            statements.append(
-                (
-                    """
-                    INSERT INTO dim_aredn_nodes_detail
-                    (name, callsign, online, lat, lon, mlat, mlon, gridsquare, country, continent, city,
-                     lastseen, firstseen, device_model, board_id, hardware,
-                     firmware_mfg, firmware_version, mesh_gateway, mesh_supernode,
-                     description, active_tunnel_count, legacy_tunnel_count,
-                     wireguard_tunnel_count, rf_status, rf_mode, uptime,
-                     dtdlink_ip, freememory, node_details, tunnels, meshrf,
-                     sysinfo, interfaces, batch_no)
-                    VALUES
-                    (:name, :callsign, :online, :lat, :lon, :mlat, :mlon, :gridsquare, :country, :continent, :city,
-                     :lastseen, :firstseen, :device_model, :board_id, :hardware,
-                     :firmware_mfg, :firmware_version, :mesh_gateway, :mesh_supernode,
-                     :description, :active_tunnel_count, :legacy_tunnel_count,
-                     :wireguard_tunnel_count, :rf_status, :rf_mode, :uptime,
-                     :dtdlink_ip, :freememory, :node_details, :tunnels, :meshrf,
-                     :sysinfo, :interfaces, :batch_no)
-                    ON DUPLICATE KEY UPDATE
-                     callsign = VALUES(callsign),
-                     online = VALUES(online),
-                     lat = VALUES(lat),
-                     lon = VALUES(lon),
-                     mlat = VALUES(mlat),
-                     mlon = VALUES(mlon),
-                     gridsquare = VALUES(gridsquare),
-                     country = VALUES(country),
-                     continent = VALUES(continent),
-                     city = VALUES(city),
-                     lastseen = VALUES(lastseen),
-                     firstseen = CASE
-                         WHEN VALUES(firstseen) IS NULL THEN firstseen
-                         WHEN firstseen IS NULL THEN VALUES(firstseen)
-                         ELSE LEAST(firstseen, VALUES(firstseen))
-                     END,
-                     device_model = VALUES(device_model),
-                     board_id = VALUES(board_id),
-                     hardware = VALUES(hardware),
-                     firmware_mfg = VALUES(firmware_mfg),
-                     firmware_version = VALUES(firmware_version),
-                     mesh_gateway = VALUES(mesh_gateway),
-                     mesh_supernode = VALUES(mesh_supernode),
-                     description = VALUES(description),
-                     active_tunnel_count = VALUES(active_tunnel_count),
-                     legacy_tunnel_count = VALUES(legacy_tunnel_count),
-                     wireguard_tunnel_count = VALUES(wireguard_tunnel_count),
-                     rf_status = VALUES(rf_status),
-                     rf_mode = VALUES(rf_mode),
-                     uptime = VALUES(uptime),
-                     dtdlink_ip = VALUES(dtdlink_ip),
-                     freememory = VALUES(freememory),
-                     node_details = VALUES(node_details),
-                     tunnels = VALUES(tunnels),
-                     meshrf = VALUES(meshrf),
-                     sysinfo = VALUES(sysinfo),
-                     interfaces = VALUES(interfaces),
-                     batch_no = VALUES(batch_no),
-                     update_time = CURRENT_TIMESTAMP
-                    """,
-                    {
-                        "name": record.name,
-                        "callsign": record.callsign,
-                        "online": record.online,
-                        "lat": record.lat,
-                        "lon": record.lon,
-                        "mlat": record.mlat,
-                        "mlon": record.mlon,
-                        "gridsquare": record.gridsquare,
-                        "country": record.country,
-                        "continent": record.continent,
-                        "city": record.city,
-                        "lastseen": record.lastseen,
-                        "firstseen": record.firstseen,
-                        "device_model": record.device_model,
-                        "board_id": record.board_id,
-                        "hardware": record.hardware,
-                        "firmware_mfg": record.firmware_mfg,
-                        "firmware_version": record.firmware_version,
-                        "mesh_gateway": record.mesh_gateway,
-                        "mesh_supernode": record.mesh_supernode,
-                        "description": record.description,
-                        "active_tunnel_count": record.active_tunnel_count,
-                        "legacy_tunnel_count": record.legacy_tunnel_count,
-                        "wireguard_tunnel_count": record.wireguard_tunnel_count,
-                        "rf_status": record.rf_status,
-                        "rf_mode": record.rf_mode,
-                        "uptime": record.uptime,
-                        "dtdlink_ip": record.dtdlink_ip,
-                        "freememory": record.freememory,
-                        "node_details": json.dumps(record.node_details, ensure_ascii=True),
-                        "tunnels": json.dumps(record.tunnels, ensure_ascii=True),
-                        "meshrf": json.dumps(record.meshrf, ensure_ascii=True),
-                        "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True),
-                        "interfaces": json.dumps(record.interfaces, ensure_ascii=True),
-                        "batch_no": record.batch_no,
-                    },
-                )
-            )
-
-        await self.mysql_manager.execute_transaction(statements)
+            dim_params.append({
+                "name": record.name,
+                "callsign": record.callsign,
+                "online": record.online,
+                "lat": record.lat,
+                "lon": record.lon,
+                "mlat": record.mlat,
+                "mlon": record.mlon,
+                "gridsquare": record.gridsquare,
+                "country": record.country,
+                "continent": record.continent,
+                "city": record.city,
+                "lastseen": record.lastseen,
+                "firstseen": record.firstseen,
+                "device_model": record.device_model,
+                "board_id": record.board_id,
+                "hardware": record.hardware,
+                "firmware_mfg": record.firmware_mfg,
+                "firmware_version": record.firmware_version,
+                "mesh_gateway": record.mesh_gateway,
+                "mesh_supernode": record.mesh_supernode,
+                "description": record.description,
+                "active_tunnel_count": record.active_tunnel_count,
+                "legacy_tunnel_count": record.legacy_tunnel_count,
+                "wireguard_tunnel_count": record.wireguard_tunnel_count,
+                "rf_status": record.rf_status,
+                "rf_mode": record.rf_mode,
+                "uptime": record.uptime,
+                "dtdlink_ip": record.dtdlink_ip,
+                "freememory": record.freememory,
+                "node_details": json.dumps(record.node_details, ensure_ascii=True) if record.node_details else "{}",
+                "tunnels": json.dumps(record.tunnels, ensure_ascii=True) if record.tunnels else "{}",
+                "meshrf": json.dumps(record.meshrf, ensure_ascii=True) if record.meshrf else "{}",
+                "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True) if record.sysinfo else "{}",
+                "interfaces": json.dumps(record.interfaces, ensure_ascii=True) if record.interfaces else "[]",
+                "batch_no": record.batch_no,
+            })
+        for i in range(0, len(dim_params), self.BATCH_SIZE):
+            batch = dim_params[i:i + self.BATCH_SIZE]
+            await self.mysql_manager.execute_many(self._DIM_UPSERT_SQL, batch)
         logger.info(
-            "aredn.online_snapshot: MySQL 快照写入完成 count=1 details=%s dim=%s",
+            "aredn.online_snapshot: 持久化完成 ODS->CK count=1 details=%s DIM->MySQL dim=%s",
             len(detail_records),
             len(dim_records),
         )

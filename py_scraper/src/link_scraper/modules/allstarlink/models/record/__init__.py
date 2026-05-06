@@ -78,11 +78,12 @@ class GraphConnectionRecord:
 
 @dataclass
 class DimNodeRecord:
-    """MySQL `dim_asl_nodes_detail` 写入对象。"""
+    """MySQL `dim_asl_node_detail` 写入对象。"""
 
     node_id: str
     node_type: str
     callsign: str
+    frequency: Optional[str]
     tone: Optional[float]
     owner: Optional[str]
     affiliation: Optional[str]
@@ -126,7 +127,7 @@ class DimNodeRecord:
 
 @dataclass
 class OdsNodeDetailRecord:
-    """MySQL `ods_nodes_details` 写入对象。"""
+    """MySQL `ods_asl_node_detail` 写入对象。"""
 
     node_id: int
     node_type: str

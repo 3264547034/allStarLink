@@ -29,7 +29,10 @@ class BrandMeisterClusterService:
             context.bm_cluster_rate_limiter,
         )
         self.redis_repository = BrandMeisterRedisRepository(context.redis_client)
-        self.mysql_repository = BrandMeisterMySQLRepository(context.relational_storage_manager)
+        self.mysql_repository = BrandMeisterMySQLRepository(
+            context.relational_storage_manager,
+            context.clickhouse_storage_manager,
+        )
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
 
     async def capture_and_sync(self, batch_no: str) -> None:

@@ -214,6 +214,7 @@ class NodeTopologyWorker:
             return
 
         if summary.status == "running":
+            await self.repositories.flush_ods()
             if self.graph_sync_service is not None:
                 await self.graph_sync_service.sync_batch(self.current_batch_no)
             await self.snapshot_repository.update_status(self.current_batch_no, "success")
