@@ -1,9 +1,0 @@
-schedule
-requests
-pymysql
-pandas
-numpy
-sqlalchemy
-geopy
-reverse_geocoder
-openpyxl
