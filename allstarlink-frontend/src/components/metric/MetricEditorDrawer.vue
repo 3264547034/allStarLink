@@ -465,7 +465,7 @@ const handleSubmit = () => {
   padding: 18px;
   border: 1px solid var(--border-secondary);
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.85) 0%, rgba(255, 255, 255, 1) 100%);
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.82) 0%, rgba(15, 23, 42, 0.96) 100%);
 }
 
 .section-head {
@@ -498,6 +498,30 @@ const handleSubmit = () => {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+:deep(.el-drawer) {
+  background: rgba(15, 23, 42, 0.96);
+  color: var(--text-primary);
+}
+
+:deep(.el-drawer__header) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+:deep(.el-drawer__title) {
+  color: var(--text-primary);
+}
+
+:deep(.el-drawer__body) {
+  background: rgba(2, 6, 23, 0.96);
+  color: var(--text-primary);
+}
+
+:deep(.el-form-item__label) {
+  color: var(--text-primary);
 }
 
 @media (max-width: 768px) {

@@ -11,7 +11,7 @@ services:
     restart: unless-stopped
 
   tile-builder:
-    image: docker.io/metacollin/tippecanoe:1.34.0
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/metacollin/tippecanoe:1.34.0
     container_name: allstarlink-tile-builder
     working_dir: /workspace
     volumes:

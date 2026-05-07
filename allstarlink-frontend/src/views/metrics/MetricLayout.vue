@@ -30,7 +30,7 @@
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 28px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(15, 23, 42, 0.82);
   box-shadow: var(--shadow-lg);
 }
 
@@ -62,12 +62,6 @@
   font-size: 28px;
 }
 
-.side-nav-header span {
-  color: rgba(226, 232, 240, 0.72);
-  line-height: 1.6;
-  font-size: 13px;
-}
-
 .side-nav-menu {
   display: grid;
   gap: 12px;
@@ -88,11 +82,6 @@
   font-size: 15px;
 }
 
-.side-link span {
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 .side-link:hover {
   background: rgba(59, 130, 246, 0.14);
 }
@@ -105,6 +94,7 @@
 .metric-main-panel {
   padding: 24px;
   min-width: 0;
+  background: rgba(2, 6, 23, 0.36);
 }
 
 @media (max-width: 1024px) {

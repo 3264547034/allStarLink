@@ -38,7 +38,7 @@ public class MetricConditionResolver {
             return new MetricResolvedQuery();
         }
 
-        // 2. 非 SQL 指标按“指标默认值 + 运行时请求”归并，形成统一执行上下文。
+        // 2. 非 SQL 指标按”指标默认值 + 运行时请求”归并，形成统一执行上下文。
         MetricResolvedQuery resolvedQuery = new MetricResolvedQuery();
         resolvedQuery.setDimensionFieldIds(CollUtil.emptyIfNull(request.getDimensionFieldIds()));
         resolvedQuery.setFilterConfig(mergeFilterConfig(
@@ -48,6 +48,8 @@ public class MetricConditionResolver {
                 metricJsonCodec.readObject(metric.getDateCondition(), MetricDateConditionDto.class),
                 null,
                 request.getDateCondition()));
+        resolvedQuery.setSorts(request.getSorts());
+        resolvedQuery.setLimit(request.getLimit());
         return resolvedQuery;
     }
 
@@ -58,7 +60,7 @@ public class MetricConditionResolver {
             return new MetricResolvedQuery();
         }
 
-        // 2. 非 SQL 指标卡按“指标默认值 + 卡片默认值 + 运行时请求”归并查询条件。
+        // 2. 非 SQL 指标卡按”指标默认值 + 卡片默认值 + 运行时请求”归并查询条件。
         MetricResolvedQuery resolvedQuery = new MetricResolvedQuery();
         List<Long> requestDimensions = CollUtil.emptyIfNull(request.getDimensionFieldIds());
         resolvedQuery.setDimensionFieldIds(CollUtil.isNotEmpty(requestDimensions)
@@ -74,6 +76,8 @@ public class MetricConditionResolver {
                         ? metricJsonCodec.readObject(card.getDateCondition(), MetricDateConditionDto.class)
                         : null,
                 request.getDateCondition()));
+        resolvedQuery.setSorts(request.getSorts());
+        resolvedQuery.setLimit(request.getLimit());
         return resolvedQuery;
     }
 

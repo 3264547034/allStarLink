@@ -1,10 +1,11 @@
 package com.allstarlink.dashboard.module.meta.support;
 
 import com.allstarlink.dashboard.module.meta.model.dto.MetaSchemaConfigDto;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlFieldMetaDto;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlSchemaSnapshotDto;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlTableMetaDto;
+import com.allstarlink.dashboard.module.meta.model.dto.FieldMetaDto;
+import com.allstarlink.dashboard.module.meta.model.dto.SchemaMetaSnapshotDto;
+import com.allstarlink.dashboard.module.meta.model.dto.TableMetaDto;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaSchemaDO;
+import com.allstarlink.dashboard.module.meta.enums.EngineType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -25,7 +26,7 @@ import java.util.Map;
  */
 @Component
 @RequiredArgsConstructor
-public class MysqlMetaCollector {
+public class MysqlMetaCollector implements MetaCollector {
 
     private static final String TABLE_SQL = "select table_name, table_comment, data_length + index_length as storage_size "
             + "from information_schema.tables where table_schema = ? order by table_name asc";
@@ -42,11 +43,22 @@ public class MysqlMetaCollector {
      * @param schema 元数据源
      * @return 结构快照
      */
-    public MysqlSchemaSnapshotDto collect(MetaSchemaDO schema) {
+    public EngineType supportType() {
+        return EngineType.MYSQL;
+    }
+
+    /**
+     * 采集指定 MySQL 数据源的结构快照。
+     *
+     * @param schema 元数据源
+     * @return 结构快照
+     */
+    @Override
+    public SchemaMetaSnapshotDto collect(MetaSchemaDO schema) {
         // 1. 先解析外部数据源连接配置，准备后续 JDBC 采集参数。
         MetaSchemaConfigDto config = metaSchemaJdbcSupport.parseConfig(schema.getConf());
-        List<MysqlTableMetaDto> tables = new ArrayList<MysqlTableMetaDto>();
-        Map<String, List<MysqlFieldMetaDto>> fieldsByTableName = new LinkedHashMap<String, List<MysqlFieldMetaDto>>();
+        List<TableMetaDto> tables = new ArrayList<TableMetaDto>();
+        Map<String, List<FieldMetaDto>> fieldsByTableName = new LinkedHashMap<String, List<FieldMetaDto>>();
 
         // 2. 建立目标 MySQL 连接，并分别采集表结构和字段结构。
         try (Connection connection = DriverManager.getConnection(
@@ -60,7 +72,7 @@ public class MysqlMetaCollector {
         }
 
         // 3. 组装本次采集得到的结构快照，返回给同步服务统一处理。
-        MysqlSchemaSnapshotDto snapshot = new MysqlSchemaSnapshotDto();
+        SchemaMetaSnapshotDto snapshot = new SchemaMetaSnapshotDto();
         snapshot.setTables(tables);
         snapshot.setFieldsByTableName(fieldsByTableName);
         return snapshot;
@@ -76,7 +88,7 @@ public class MysqlMetaCollector {
      */
     private void collectTables(Connection connection,
                                String schemaName,
-                               List<MysqlTableMetaDto> tables) throws SQLException {
+                               List<TableMetaDto> tables) throws SQLException {
         // 1. 按目标库名查询 information_schema.tables。
         try (PreparedStatement statement = connection.prepareStatement(TABLE_SQL)) {
             statement.setString(1, schemaName);
@@ -84,7 +96,7 @@ public class MysqlMetaCollector {
             // 2. 逐行转换为表元数据对象，供同步服务做全量比对。
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
-                    MysqlTableMetaDto table = new MysqlTableMetaDto();
+                    TableMetaDto table = new TableMetaDto();
                     table.setTableName(resultSet.getString("table_name"));
                     table.setTableComment(resultSet.getString("table_comment"));
                     table.setStorageSize(getNullableLong(resultSet, "storage_size"));
@@ -104,7 +116,7 @@ public class MysqlMetaCollector {
      */
     private void collectFields(Connection connection,
                                String schemaName,
-                               Map<String, List<MysqlFieldMetaDto>> fieldsByTableName) throws SQLException {
+                               Map<String, List<FieldMetaDto>> fieldsByTableName) throws SQLException {
         // 1. 按目标库名查询 information_schema.columns。
         try (PreparedStatement statement = connection.prepareStatement(FIELD_SQL)) {
             statement.setString(1, schemaName);
@@ -112,7 +124,7 @@ public class MysqlMetaCollector {
             // 2. 逐行转换为字段元数据对象，并按表名归集。
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
-                    MysqlFieldMetaDto field = new MysqlFieldMetaDto();
+                    FieldMetaDto field = new FieldMetaDto();
                     field.setTableName(resultSet.getString("table_name"));
                     field.setColumnName(resultSet.getString("column_name"));
                     field.setDataType(toUpperCase(resultSet.getString("data_type")));
@@ -120,7 +132,7 @@ public class MysqlMetaCollector {
                     field.setOrdinalPosition(getNullableInteger(resultSet, "ordinal_position"));
                     field.setIsNullable("YES".equalsIgnoreCase(resultSet.getString("is_nullable")) ? 1 : 0);
                     field.setColumnKey(resultSet.getString("column_key"));
-                    fieldsByTableName.computeIfAbsent(field.getTableName(), key -> new ArrayList<MysqlFieldMetaDto>())
+                    fieldsByTableName.computeIfAbsent(field.getTableName(), key -> new ArrayList<FieldMetaDto>())
                             .add(field);
                 }
             }

@@ -24,8 +24,8 @@ public class MetaFieldDataTypeResolver {
             return MetricDataTypeEnum.STRING;
         }
 
-        // 2. 按常见 MySQL 原生类型归并为指标层统一数据类型。
-        String normalizedType = rawDataType.trim().toUpperCase();
+        // 2. 先对常见 ClickHouse 包装类型做归一，再按通用原生类型归并为指标层统一数据类型。
+        String normalizedType = normalizeType(rawDataType);
         if (isStringType(normalizedType)) {
             return MetricDataTypeEnum.STRING;
         }
@@ -43,6 +43,28 @@ public class MetaFieldDataTypeResolver {
         return MetricDataTypeEnum.STRING;
     }
 
+    private String normalizeType(String rawDataType) {
+        String normalizedType = rawDataType.trim().toUpperCase();
+        if (normalizedType.startsWith("NULLABLE(") && normalizedType.endsWith(")")) {
+            return normalizedType.substring("NULLABLE(".length(), normalizedType.length() - 1);
+        }
+        if (normalizedType.startsWith("LOWCARDINALITY(") && normalizedType.endsWith(")")) {
+            return normalizedType.substring("LOWCARDINALITY(".length(), normalizedType.length() - 1);
+        }
+        if (normalizedType.startsWith("DECIMAL")) {
+            return "DECIMAL";
+        }
+        if (normalizedType.startsWith("DATETIME")) {
+            return "DATETIME";
+        }
+        if (normalizedType.startsWith("UINT")
+                || normalizedType.startsWith("INT")
+                || normalizedType.startsWith("FLOAT")) {
+            return normalizedType.replaceAll("\\d+$", "");
+        }
+        return normalizedType;
+    }
+
     private boolean isStringType(String normalizedType) {
         return "CHAR".equals(normalizedType)
                 || "VARCHAR".equals(normalizedType)
@@ -50,6 +72,8 @@ public class MetaFieldDataTypeResolver {
                 || "TINYTEXT".equals(normalizedType)
                 || "MEDIUMTEXT".equals(normalizedType)
                 || "LONGTEXT".equals(normalizedType)
+                || "STRING".equals(normalizedType)
+                || "FIXEDSTRING".equals(normalizedType)
                 || "ENUM".equals(normalizedType)
                 || "SET".equals(normalizedType)
                 || "JSON".equals(normalizedType);
@@ -62,6 +86,7 @@ public class MetaFieldDataTypeResolver {
                 || "SMALLINT".equals(normalizedType)
                 || "MEDIUMINT".equals(normalizedType)
                 || "TINYINT".equals(normalizedType)
+                || "UINT".equals(normalizedType)
                 || "DECIMAL".equals(normalizedType)
                 || "NUMERIC".equals(normalizedType)
                 || "FLOAT".equals(normalizedType)
@@ -72,6 +97,7 @@ public class MetaFieldDataTypeResolver {
     private boolean isDateTimeType(String normalizedType) {
         return "DATE".equals(normalizedType)
                 || "DATETIME".equals(normalizedType)
+                || "DATETIME64".equals(normalizedType)
                 || "TIMESTAMP".equals(normalizedType)
                 || "TIME".equals(normalizedType)
                 || "YEAR".equals(normalizedType);

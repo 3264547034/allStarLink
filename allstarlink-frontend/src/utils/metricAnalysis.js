@@ -20,7 +20,8 @@ export const FILTER_OPERATOR_OPTIONS = {
     { label: '包含', value: 'LIKE' },
     { label: '属于', value: 'IN' },
     { label: '不属于', value: 'NOT_IN' },
-    { label: '为空', value: 'IS_NULL' }
+    { label: '为空', value: 'IS_NULL' },
+    { label: '不为空', value: 'IS_NOT_NULL' }
   ],
   NUMBER: [
     { label: '等于', value: 'EQ' },
@@ -30,14 +31,16 @@ export const FILTER_OPERATOR_OPTIONS = {
     { label: '小于等于', value: 'LE' },
     { label: '区间', value: 'BETWEEN' },
     { label: '属于', value: 'IN' },
-    { label: '为空', value: 'IS_NULL' }
+    { label: '为空', value: 'IS_NULL' },
+    { label: '不为空', value: 'IS_NOT_NULL' }
   ],
   DATETIME: [
     { label: '等于', value: 'EQ' },
     { label: '大于等于', value: 'GE' },
     { label: '小于等于', value: 'LE' },
     { label: '区间', value: 'BETWEEN' },
-    { label: '为空', value: 'IS_NULL' }
+    { label: '为空', value: 'IS_NULL' },
+    { label: '不为空', value: 'IS_NOT_NULL' }
   ],
   BOOLEAN: [
     { label: '等于', value: 'EQ' },
@@ -103,7 +106,7 @@ export const buildFilterPayload = (filters) => {
       value: normalizeFilterValues(item),
       dataType: item.dataType
     }))
-    .filter((item) => item.opt === 'IS_NULL' || item.value.length > 0)
+    .filter((item) => item.opt === 'IS_NULL' || item.opt === 'IS_NOT_NULL' || item.value.length > 0)
 
   return normalizedFilters.length > 0 ? { filter: normalizedFilters } : null
 }
@@ -151,6 +154,27 @@ export const formatMetricValue = (value) => {
   return Number.isNaN(numberValue) ? String(value) : numberValue.toLocaleString('zh-CN')
 }
 
+/**
+ * 格式化数值型时间维度值（YYYYMMDDHH → YYYY-MM-DD HH:00）。
+ * 仅对 10 位数字且符合日期范围的值进行转换。
+ */
+export const formatDtValue = (value) => {
+  if (value == null || value === '') {
+    return '-'
+  }
+  const str = String(value)
+  if (/^\d{10}$/.test(str)) {
+    const year = str.slice(0, 4)
+    const month = str.slice(4, 6)
+    const day = str.slice(6, 8)
+    const hour = str.slice(8, 10)
+    if (year >= '2000' && year <= '2100' && month >= '01' && month <= '12' && day >= '01' && day <= '31' && hour >= '00' && hour <= '23') {
+      return `${year}-${month}-${day} ${hour}:00`
+    }
+  }
+  return String(value)
+}
+
 export const buildPivotData = (rows, rowField, columnField) => {
   if (!rowField) {
     return {
@@ -194,7 +218,7 @@ export const buildPivotData = (rows, rowField, columnField) => {
 }
 
 const normalizeFilterValues = (item) => {
-  if (item.opt === 'IS_NULL') {
+  if (item.opt === 'IS_NULL' || item.opt === 'IS_NOT_NULL') {
     return []
   }
 

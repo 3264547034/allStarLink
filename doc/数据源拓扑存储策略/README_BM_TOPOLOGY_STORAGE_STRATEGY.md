@@ -15,23 +15,56 @@
 1. `py_scraper/src/link_scraper/modules/brandmeister/repositories/brandmeister_graph_repository.py`
 2. `py_scraper/src/link_scraper/modules/brandmeister/repositories/brandmeister_mysql_repository.py`
 3. `py_scraper/src/link_scraper/modules/brandmeister/source/mapper.py`
-4. `py_scraper/resource/database/init.sql`
 
-## 2. 总体策略
+## 2. 架构演进说明
 
-BrandMeister 拓扑数据采用“双存储”策略：
+本文档基于以下架构版本编写：
 
-1. MySQL 负责结构化快照和当前态维度数据
-2. Neo4j 负责拓扑节点与关系数据
+### 2.1 存储层全面迁移至 ClickHouse
+
+ODS 表（`ods_bm_device_all_1h`、`ods_bm_talkgroup_all_1h` 等）和 DIM 表（`dim_bm_device`、`dim_bm_talkgroup` 等）已从 MySQL 全部迁移至 ClickHouse。
+爬虫**直接写入 ClickHouse**，不再经过 MySQL。ODS 使用 ReplacingMergeTree 引擎按批次保留历史快照，DIM 使用 ReplacingMergeTree(update_time) 引擎，
+ORDER BY 按业务唯一键（`master_id`/`node_id`/`cluster_id`/`tg_id`）去重，等价于 upsert 语义。
+
+### 2.2 Neo4j 拓扑同步变为可选
+
+Neo4j 图同步在爬虫运行时中已改为**可配置**，由环境变量 `ENABLE_GRAPH_SYNC` 控制（默认 `true`）：
+
+- `ENABLE_GRAPH_SYNC=true` — 行为不变，爬虫写入 ClickHouse 后触发 BrandMeister 图同步
+- `ENABLE_GRAPH_SYNC=false` — 跳过 Neo4j 连接与写入，仅保留 ClickHouse ODS/DIM 持久化
+
+独立 ETL 脚本（`py_scraper/etl_script/neo4j_etl/brandmeister_neo4j_etl.py`）不受爬虫配置影响，需要回补拓扑时可独立运行。
+
+### 2.3 DataX-Web 角色变更
+
+- **DataX-Web** 此前负责 MySQL → ClickHouse 数据同步
+- DIM 迁移至 CK 后，爬虫直接写入 CK，DataX-Web 不再需要同步 DIM 数据
+- `py_scraper/etl_script/` 下的维护脚本仍可独立运行
+
+### 2.4 当前数据流
+
+```
+External API → py_scraper → ClickHouse (ODS + DIM)
+                                ├── ENABLE_GRAPH_SYNC=true → Neo4j（可选拓扑重建）
+                                └── 后端直接查询 ClickHouse
+```
+
+## 3. 总体策略
+
+BrandMeister 拓扑数据存储策略如下：
+
+1. ClickHouse 负责 ODS 分析查询与 DIM 维表（爬虫直接写入）
+2. Neo4j 负责拓扑节点与关系数据（可选，由 `ENABLE_GRAPH_SYNC` 控制）
+3. MySQL 已不再存储 ODS/DIM 数据（仅保留元数据、调度状态等基础设施配置）
 
 其中：
 
-1. MySQL 的 `ODS` 表负责保留按批次的历史快照
-2. MySQL 的 `DIM` 表负责保留最新状态
+1. ClickHouse 的 `ODS` 表使用 ReplacingMergeTree 负责保留按批次的历史快照
+2. ClickHouse 的 `DIM` 表使用 ReplacingMergeTree(update_time)，ORDER BY 按业务键去重，等价 upsert
 3. Neo4j 节点采用 `MERGE + SET` 的最新态覆盖策略
-4. Neo4j 关系采用“时态边”策略，保留关系开始时间与结束时间
+4. Neo4j 关系采用”时态边”策略，保留关系开始时间与结束时间
 
-## 3. 批次与时间语义
+## 4. 批次与时间语义
 
 BrandMeister 模块按 `batch_no` 组织一轮抓取结果。
 
@@ -47,7 +80,7 @@ BrandMeister 模块按 `batch_no` 组织一轮抓取结果。
 2. 新关系新增
 3. 失效关系闭边
 
-## 4. MySQL 存储分工
+## 5. ClickHouse 存储分工
 
 ### 4.1 TG 数据
 
@@ -83,15 +116,15 @@ BrandMeister 其他对象也采用相同策略：
 3. `cluster`
    写 `ods_bm_cluster_all_1h` 和 `dim_bm_cluster`
 
-因此，MySQL 主要承担：
+因此，ClickHouse 主要承担：
 
-1. 快照归档
-2. 最新维表查询
+1. 快照归档（ODS MergeTree）
+2. 最新维表查询（DIM ReplacingMergeTree，后台自动去重）
 3. 统计与结构化字段存储
 
-MySQL 当前不直接承担 Neo4j 那种时态拓扑边的主查询职责。
+ClickHouse 当前不直接承担 Neo4j 那种时态拓扑边的主查询职责。
 
-## 5. Neo4j 节点模型
+## 6. Neo4j 节点模型
 
 当前 BrandMeister 在 Neo4j 中维护四类节点：
 
@@ -100,7 +133,7 @@ MySQL 当前不直接承担 Neo4j 那种时态拓扑边的主查询职责。
 3. `bm_cluster`
 4. `bm_talkgroup`
 
-### 5.1 bm_device
+### 6.1 bm_device
 
 节点唯一标识：
 
@@ -148,7 +181,7 @@ MERGE (d:bm_device {device_type: node.device_type, node_id: node.node_id})
 2. `update_time` 每次同步覆盖
 3. `last_batch_no` 记录最后一次更新所属批次
 
-### 5.2 bm_master
+### 6.2 bm_master
 
 节点唯一标识：
 
@@ -166,7 +199,7 @@ MERGE (m:bm_master {master_id: node.master_id})
 6. `create_time`
 7. `update_time`
 
-### 5.3 bm_cluster
+### 6.3 bm_cluster
 
 节点唯一标识：
 
@@ -187,7 +220,7 @@ MERGE (c:bm_cluster {cluster_id: node.cluster_id})
 9. `create_time`
 10. `update_time`
 
-### 5.4 bm_talkgroup
+### 6.4 bm_talkgroup
 
 节点唯一标识：
 
@@ -210,7 +243,7 @@ MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
 1. `connections` 来自当前批次中 `talkgroup/{tg_id}/devices` 返回设备数
 2. `country` 由 TG 号段规则推导，不是直接来自 BrandMeister API 原字段
 
-## 6. Neo4j 关系模型
+## 7. Neo4j 关系模型
 
 当前 BrandMeister 在 Neo4j 中维护三类关系：
 
@@ -218,7 +251,7 @@ MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
 2. `BM_CLUSTER_ON_MASTER`
 3. `BM_DEVICE_ACTIVE_ON_TG`
 
-### 6.1 BM_DEVICE_ON_MASTER
+### 7.1 BM_DEVICE_ON_MASTER
 
 方向：
 
@@ -240,7 +273,7 @@ MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
 1. 当设备仍挂在同一个 master 上时，只更新已有活动边
 2. 当设备切换 master 或不再存在该关系时，旧边会被闭合并写入 `end_time`
 
-### 6.2 BM_CLUSTER_ON_MASTER
+### 7.2 BM_CLUSTER_ON_MASTER
 
 方向：
 
@@ -262,7 +295,7 @@ MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
 1. 当前活动边以 `end_time = null` 表示
 2. 旧边不删除，而是设置 `end_time`
 
-### 6.3 BM_DEVICE_ACTIVE_ON_TG
+### 7.3 BM_DEVICE_ACTIVE_ON_TG
 
 方向：
 
@@ -299,7 +332,7 @@ MERGE (tg:bm_talkgroup {tg_id: node.tg_id})
 7. `update_time`
    最近一次更新该关系的时间
 
-## 7. TG 拓扑关系的更新策略
+## 8. TG 拓扑关系的更新策略
 
 TG 关系同步入口为：
 
@@ -309,7 +342,7 @@ TG 关系同步入口为：
 
 关系更新规则如下。
 
-### 7.1 新关系创建
+### 8.1 新关系创建
 
 当本轮 TG 设备列表中出现某个 `device -> tg` 关系，且图库中不存在同一对节点且 `end_time = null` 的活动边时：
 
@@ -321,7 +354,7 @@ TG 关系同步入口为：
 6. 写入 `create_time`
 7. 写入 `update_time`
 
-### 7.2 活跃关系续写
+### 8.2 活跃关系续写
 
 当本轮关系仍然存在，且图库中已存在活动边时：
 
@@ -331,7 +364,7 @@ TG 关系同步入口为：
 4. 更新 `slot`
 5. 更新 `update_time`
 
-### 7.3 失效关系闭边
+### 8.3 失效关系闭边
 
 当某个 TG 在本轮抓到的设备列表中已经不包含历史活动设备时：
 
@@ -356,7 +389,7 @@ WHERE r.end_time IS NOT NULL
 RETURN r
 ```
 
-## 8. 缓存与队列层策略
+## 9. 缓存与队列层策略
 
 BrandMeister 在 Redis 中维护的是“批次队列缓存”和“任务状态缓存”，不是最终拓扑主存储。
 
@@ -384,9 +417,9 @@ TG 相关 Redis key 主要包括：
 
 而不是长期拓扑存储介质。
 
-## 9. 当前查询建议
+## 10. 当前查询建议
 
-### 9.1 查询当前活跃的 TG 关系
+### 10.1 查询当前活跃的 TG 关系
 
 ```cypher
 MATCH (d:bm_device)-[r:BM_DEVICE_ACTIVE_ON_TG]->(tg:bm_talkgroup)
@@ -395,7 +428,7 @@ RETURN d, r, tg
 LIMIT 200
 ```
 
-### 9.2 查询历史已断开的 TG 关系
+### 10.2 查询历史已断开的 TG 关系
 
 ```cypher
 MATCH (d:bm_device)-[r:BM_DEVICE_ACTIVE_ON_TG]->(tg:bm_talkgroup)
@@ -404,21 +437,22 @@ RETURN d, r, tg
 LIMIT 200
 ```
 
-### 9.3 统计 TG 关系总量与已闭边数量
+### 10.3 统计 TG 关系总量与已闭边数量
 
 ```cypher
 MATCH ()-[r:BM_DEVICE_ACTIVE_ON_TG]->()
 RETURN count(r) AS total, count(r.end_time) AS closed_count
 ```
 
-## 10. 结论
+## 11. 结论
 
 BrandMeister 当前拓扑数据存储策略可以概括为：
 
-1. MySQL 保存快照与最新维度数据
-2. Neo4j 保存节点与时态关系
+1. ClickHouse 保存 ODS 快照与 DIM 最新维度数据（爬虫直接写入）
+2. Neo4j 保存节点与时态关系（爬虫运行时可选，由 `ENABLE_GRAPH_SYNC` 控制）
 3. Redis 仅承担批次缓存、状态缓存与重试队列角色
 4. TG 拓扑核心关系为 `BM_DEVICE_ACTIVE_ON_TG`
-5. 图关系采用“保留历史边 + 闭边”策略，而不是删除旧边
+5. 图关系采用”保留历史边 + 闭边”策略，而不是删除旧边
+6. DIM 使用 ReplacingMergeTree(update_time)，按业务键 ORDER BY 去重，等价 upsert
 
-因此，BrandMeister 的图存储是面向“当前拓扑 + 历史演进”两种查询场景设计的。
+因此，BrandMeister 的图存储是面向”当前拓扑 + 历史演进”两种查询场景设计的。

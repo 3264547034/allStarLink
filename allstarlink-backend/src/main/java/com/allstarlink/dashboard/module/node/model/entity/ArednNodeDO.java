@@ -17,12 +17,12 @@ public class ArednNodeDO {
     private String name;
     private String callsign;
     private Boolean online;
-    private BigDecimal lat;
-    private BigDecimal lon;
-    private BigDecimal mlat;
-    private BigDecimal mlon;
-    private BigDecimal latitude;
-    private BigDecimal longitude;
+    private Double lat;
+    private Double lon;
+    private Double mlat;
+    private Double mlon;
+    private Double latitude;
+    private Double longitude;
     private String gridsquare;
     private String country;
     private String continent;

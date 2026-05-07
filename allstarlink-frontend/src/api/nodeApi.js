@@ -81,9 +81,15 @@ class NodeApi {
     })
   }
 
-  async getEdgesByNode(source, batchNo, nodeId, limit = 100) {
-    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/edges/by-node`, {
-      params: { batchNo, nodeId, limit }
+  async getSubgraphByNode(source, batchNo, nodeId, hop) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/subgraph/by-node`, {
+      params: { batchNo, nodeId, hop }
+    })
+  }
+
+  async getNetworkByNode(source, batchNo, nodeId) {
+    return apiClient.get(`/v1/map/history/${encodeURIComponent(source)}/network/by-node`, {
+      params: { batchNo, nodeId }
     })
   }
 
@@ -110,6 +116,16 @@ class NodeApi {
       params
     })
   }
+
+  /**
+   * 获取节点详细信息（用于地图点击）
+   * @param {string} source - 数据源（allstarlink/aredn/brandmeister）
+   * @param {string} nodeId - 节点ID
+   * @returns {Promise} 节点详细信息
+   */
+  async getNodeInfo(source, nodeId) {
+    return apiClient.get(`/v1/nodes/${encodeURIComponent(source)}/${encodeURIComponent(nodeId)}/info`)
+  }
 }
 
 export const nodeApi = new NodeApi()
@@ -120,8 +136,10 @@ export const getNodePageBySource = (source, params) => nodeApi.getNodePageBySour
 export const getNodeDetailBySource = (source, identity) => nodeApi.getNodeDetailBySource(source, identity)
 export const getHistoryBatches = (source, date) => nodeApi.getHistoryBatches(source, date)
 export const getTileMeta = (source, batchNo) => nodeApi.getTileMeta(source, batchNo)
-export const getEdgesByNode = (source, batchNo, nodeId, limit) =>
-  nodeApi.getEdgesByNode(source, batchNo, nodeId, limit)
+export const getSubgraphByNode = (source, batchNo, nodeId, hop) =>
+  nodeApi.getSubgraphByNode(source, batchNo, nodeId, hop)
+export const getNetworkByNode = (source, batchNo, nodeId) =>
+  nodeApi.getNetworkByNode(source, batchNo, nodeId)
 export const getAllEdges = (source, batchNo) =>
   nodeApi.getAllEdges(source, batchNo)
 export const getTopConnectedNodes = (source, batchNo, limit) =>
@@ -129,3 +147,4 @@ export const getTopConnectedNodes = (source, batchNo, limit) =>
 export const triggerBuildBatch = (source, batchNo) =>
   nodeApi.triggerBuildBatch(source, batchNo)
 export const getEdgesByBbox = (source, params) => nodeApi.getEdgesByBbox(source, params)
+export const getNodeInfo = (source, nodeId) => nodeApi.getNodeInfo(source, nodeId)

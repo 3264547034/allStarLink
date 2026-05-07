@@ -6,18 +6,23 @@ from typing import TYPE_CHECKING
 from ..models.domain import NodeOnlineCountSnapshot
 
 if TYPE_CHECKING:
-    from ....database.clickhouse_manager import ClickHouseStorageManager
+    from ....database.mysql_manager import MySQLStorageManager
 
 
 class NodeOnlineCountRepository:
-    """负责在线节点数任务的 Redis 幂等标记和 ClickHouse 写入。"""
+    """负责在线节点数任务的 Redis 幂等标记和 MySQL ODS 写入。"""
 
     TABLE = "ods_asl_node_online_count"
-    COLUMNS = ["count", "timestamp"]
+    INSERT_SQL = """
+        INSERT INTO ods_asl_node_online_count (count, timestamp)
+        VALUES (:count, :timestamp)
+        ON DUPLICATE KEY UPDATE
+            count = VALUES(count)
+    """
 
-    def __init__(self, redis_client, clickhouse_manager: "ClickHouseStorageManager") -> None:
+    def __init__(self, redis_client, mysql_manager: "MySQLStorageManager") -> None:
         self.redis_client = redis_client
-        self.clickhouse_manager = clickhouse_manager
+        self.mysql_manager = mysql_manager
         self.last_scanned_hour_key = "asl_node_online_count_key"
 
     async def get_last_scanned_hour(self) -> str | None:
@@ -30,8 +35,8 @@ class NodeOnlineCountRepository:
         await self.redis_client.set(self.last_scanned_hour_key, hour_key)
 
     async def insert_snapshot(self, snapshot: NodeOnlineCountSnapshot) -> None:
-        await self.clickhouse_manager.insert_rows(
-            self.TABLE,
-            [[snapshot.count, snapshot.timestamp]],
-            self.COLUMNS,
-        )
+        params = {
+            "count": snapshot.count,
+            "timestamp": snapshot.timestamp,
+        }
+        await self.mysql_manager.execute_many(self.INSERT_SQL, [params])

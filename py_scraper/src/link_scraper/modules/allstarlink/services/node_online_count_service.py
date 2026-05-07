@@ -21,7 +21,7 @@ class NodeOnlineCountService:
         )
         self.repository = NodeOnlineCountRepository(
             context.redis_client,
-            context.clickhouse_storage_manager,
+            context.relational_storage_manager,
         )
 
     async def scan_current_hour_if_needed(self) -> bool:

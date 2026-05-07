@@ -10,6 +10,7 @@ import aiohttp
 from ....config.settings import AllStarLinkSourceConfig, NetworkRuntimeConfig
 from ....utils.proxy import resolve_proxy_url
 from ..models.payload import AslNodeDetailsPayload, AslNodeOnlineListPayload
+from .exceptions import NodeForbiddenException, NodeNotFoundException
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +60,24 @@ class AllStarLinkClient:
         return payload
 
     async def fetch_node_detail(self, node_id: int) -> Optional[AslNodeDetailsPayload]:
-        """抓取单个节点详情，遇到限流时按共享网络配置退避重试。"""
+        """抓取单个节点详情，遇到限流时按共享网络配置退避重试。
+
+        Args:
+            node_id: 节点 ID
+
+        Returns:
+            节点详情 payload，失败时返回 None
+
+        Raises:
+            NodeNotFoundException: 节点不存在（HTTP 404）
+            NodeForbiddenException: 节点访问被禁止（HTTP 403）
+        """
         url = f"{self.source_config.node_details_url}/{node_id}"
         for attempt in range(self.network_config.max_retries):
             session = await self._get_session()
             try:
                 async with session.get(url, proxy=self._proxy_url()) as response:
+                    # 1. 处理速率限制，内部重试
                     if response.status == 429:
                         logger.warning(
                             "触发速率限制，等待 %s 秒后重试",
@@ -74,11 +87,26 @@ class AllStarLinkClient:
                         await asyncio.sleep(self.network_config.cooldown_429)
                         continue
 
+                    # 2. 404 节点不存在，抛出异常不重试
+                    if response.status == 404:
+                        raise NodeNotFoundException(node_id)
+
+                    # 3. 403 访问被禁止，抛出异常不重试
+                    if response.status == 403:
+                        raise NodeForbiddenException(node_id)
+
+                    # 4. 其他非 200 状态码，返回 None
                     if response.status != 200:
                         logger.warning("获取节点 %s 详情失败，状态码: %s", node_id, response.status)
                         return None
 
                     return AslNodeDetailsPayload.from_dict(await response.json())
+
+            # 5. 404/403 异常直接向上抛出，不重试
+            except (NodeNotFoundException, NodeForbiddenException):
+                raise
+
+            # 6. 其他异常按重试策略处理
             except Exception as exc:
                 logger.error(
                     "获取节点 %s 详情异常（第 %s/%s 次）: %s",

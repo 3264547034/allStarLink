@@ -256,7 +256,7 @@ window.addEventListener('resize', () => {
   top: 10px;
   left: 10px;
   z-index: 1000;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: rgba(15, 23, 42, 0.92);
   padding: 8px 12px;
   border-radius: 4px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -272,7 +272,7 @@ window.addEventListener('resize', () => {
   top: 10px;
   right: 10px;
   width: 300px;
-  background-color: white;
+  background-color: rgba(15, 23, 42, 0.96);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   z-index: 1000;
@@ -314,6 +314,7 @@ window.addEventListener('resize', () => {
 .popup-content p {
   margin: 8px 0;
   font-size: 14px;
+  color: var(--text-primary);
 }
 
 .status-active {
@@ -332,7 +333,7 @@ window.addEventListener('resize', () => {
 }
 
 :deep(.leaflet-popup-tip) {
-  background-color: white;
+  background-color: rgba(15, 23, 42, 0.96);
 }
 
 .node-marker {

@@ -28,7 +28,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class HistoryMapBatchStatusService {
 
-    private static final int DEFAULT_RECENT_DAYS = 7;
+    private static final int DEFAULT_RECENT_DAYS = 30;
 
     private static final Duration CACHE_TTL = Duration.ofHours(1);
 
@@ -187,6 +187,6 @@ public class HistoryMapBatchStatusService {
     }
 
     private String buildCacheKey(MapSourceEnum source) {
-        return "map:history:batches:" + source.getCode() + ":last7d";
+        return "map:history:batches:" + source.getCode() + ":last30d";
     }
 }

@@ -11,6 +11,8 @@ import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeDetailResp
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeSummaryResponse;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+
 /**
  * 节点查询对象转换器。
  *
@@ -70,8 +72,8 @@ public class NodeConverter {
         response.setFirstSeenAt(dataObject.getFirstSeenAt());
         response.setCreateTime(dataObject.getCreateTime());
         response.setUpdateTime(dataObject.getUpdateTime());
-        response.setLatitude(dataObject.getLatitude());
-        response.setLongitude(dataObject.getLongitude());
+        response.setLatitude(dataObject.getLatitude() != null ? BigDecimal.valueOf(dataObject.getLatitude()) : null);
+        response.setLongitude(dataObject.getLongitude() != null ? BigDecimal.valueOf(dataObject.getLongitude()) : null);
         response.setLocationDesc(dataObject.getLocationDesc());
         response.setMobile(dataObject.getIsMobile());
         response.setAppVersion(dataObject.getAppVersion());
@@ -111,8 +113,8 @@ public class NodeConverter {
         response.setOnline(dataObject.getOnline());
         response.setCountry(dataObject.getCountry());
         response.setCity(dataObject.getCity());
-        response.setLatitude(dataObject.getLatitude());
-        response.setLongitude(dataObject.getLongitude());
+        response.setLatitude(dataObject.getLatitude() != null ? BigDecimal.valueOf(dataObject.getLatitude()) : null);
+        response.setLongitude(dataObject.getLongitude() != null ? BigDecimal.valueOf(dataObject.getLongitude()) : null);
         response.setLastSeen(dataObject.getLastSeen());
         response.setDeviceModel(dataObject.getDeviceModel());
         response.setFirmwareVersion(dataObject.getFirmwareVersion());
@@ -134,12 +136,12 @@ public class NodeConverter {
         response.setName(dataObject.getName());
         response.setCallsign(dataObject.getCallsign());
         response.setOnline(dataObject.getOnline());
-        response.setLat(dataObject.getLat());
-        response.setLon(dataObject.getLon());
-        response.setMlat(dataObject.getMlat());
-        response.setMlon(dataObject.getMlon());
-        response.setLatitude(dataObject.getLatitude());
-        response.setLongitude(dataObject.getLongitude());
+        response.setLat(dataObject.getLat() != null ? BigDecimal.valueOf(dataObject.getLat()) : null);
+        response.setLon(dataObject.getLon() != null ? BigDecimal.valueOf(dataObject.getLon()) : null);
+        response.setMlat(dataObject.getMlat() != null ? BigDecimal.valueOf(dataObject.getMlat()) : null);
+        response.setMlon(dataObject.getMlon() != null ? BigDecimal.valueOf(dataObject.getMlon()) : null);
+        response.setLatitude(dataObject.getLatitude() != null ? BigDecimal.valueOf(dataObject.getLatitude()) : null);
+        response.setLongitude(dataObject.getLongitude() != null ? BigDecimal.valueOf(dataObject.getLongitude()) : null);
         response.setGridsquare(dataObject.getGridsquare());
         response.setCountry(dataObject.getCountry());
         response.setContinent(dataObject.getContinent());

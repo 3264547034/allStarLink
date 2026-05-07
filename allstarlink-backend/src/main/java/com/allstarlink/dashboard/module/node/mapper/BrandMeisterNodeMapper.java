@@ -140,4 +140,69 @@ public interface BrandMeisterNodeMapper {
     })
     BrandMeisterNodeDO selectByDeviceTypeAndNodeId(@Param("deviceType") Integer deviceType,
                                                    @Param("nodeId") Long nodeId);
+
+    /**
+     * 按 Device ID 查询设备详情。
+     *
+     * @param deviceId Device ID
+     * @return 设备详情
+     */
+    @Select({
+            "select",
+            " id,",
+            " batch_no as batchNo,",
+            " node_id as deviceId,",
+            " callsign,",
+            " device_type as deviceType,",
+            " hardware,",
+            " firmware,",
+            " terminal_type as terminalType,",
+            " country,",
+            " continent,",
+            " city,",
+            " online,",
+            " agent,",
+            " tx,",
+            " rx,",
+            " colorcode,",
+            " status_code as statusCode,",
+            " status_text as statusText,",
+            " master_id as masterId,",
+            " lat as latitude,",
+            " lon as longitude,",
+            " website,",
+            " pep,",
+            " agl,",
+            " priorityDescription,",
+            " description,",
+            " cast(extra as char) as extra,",
+            " from_unixtime(last_seen) as lastSeen,",
+            " callsign as name,",
+            " create_time as createTime,",
+            " update_time as updateTime",
+            "from dim_bm_device",
+            "where node_id = #{deviceId}",
+            "limit 1"
+    })
+    BrandMeisterNodeDO selectDeviceById(@Param("deviceId") Integer deviceId);
+
+    /**
+     * 按 Talkgroup ID 查询 TG 详情。
+     *
+     * @param talkgroupId Talkgroup ID
+     * @return TG 详情
+     */
+    @Select({
+            "select",
+            " id,",
+            " talkgroup_id as talkgroupId,",
+            " name,",
+            " description,",
+            " create_time as createTime,",
+            " update_time as updateTime",
+            "from dim_bm_talkgroup",
+            "where talkgroup_id = #{talkgroupId}",
+            "limit 1"
+    })
+    BrandMeisterNodeDO selectTalkgroupById(@Param("talkgroupId") Integer talkgroupId);
 }

@@ -5,16 +5,54 @@ const DEFAULT_SOURCE_CONFIG = {
   columnDimensionFieldIds: []
 }
 
+const normalizeChartType = (value) => {
+  const normalizedValue = String(value || '').trim().toLowerCase()
+  if (['line', 'bar', 'pie'].includes(normalizedValue)) {
+    return normalizedValue
+  }
+  return DEFAULT_SOURCE_CONFIG.chartType
+}
+
+const normalizeRenderType = (renderType, chartType) => {
+  const normalizedValue = String(renderType || '').trim().toLowerCase()
+
+  if (['pivot', 'table'].includes(normalizedValue)) {
+    return 'pivot'
+  }
+
+  if (['metric', 'card', 'indicator'].includes(normalizedValue)) {
+    return 'metric'
+  }
+
+  if (['line', 'bar', 'pie'].includes(normalizedValue)) {
+    return normalizedValue
+  }
+
+  if (normalizedValue === 'chart') {
+    return chartType
+  }
+
+  if (!normalizedValue) {
+    return chartType || DEFAULT_SOURCE_CONFIG.renderType
+  }
+
+  return DEFAULT_SOURCE_CONFIG.renderType
+}
+
 export const parseSourceConfig = (value) => {
   if (!value) {
     return { ...DEFAULT_SOURCE_CONFIG }
   }
 
   try {
-    const parsedValue = JSON.parse(value)
+    const parsedValue = typeof value === 'string' ? JSON.parse(value) : value
+    const resolvedChartType = normalizeChartType(parsedValue?.chartType)
+    const resolvedRenderType = normalizeRenderType(parsedValue?.renderType, resolvedChartType)
     return {
       ...DEFAULT_SOURCE_CONFIG,
       ...parsedValue,
+      chartType: resolvedChartType,
+      renderType: resolvedRenderType,
       rowDimensionFieldIds: Array.isArray(parsedValue?.rowDimensionFieldIds) ? parsedValue.rowDimensionFieldIds : [],
       columnDimensionFieldIds: Array.isArray(parsedValue?.columnDimensionFieldIds) ? parsedValue.columnDimensionFieldIds : []
     }

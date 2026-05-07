@@ -8,10 +8,12 @@ from datetime import datetime, timedelta
 from ....app.context import AppContext
 from ....task_queue import RedisFifoQueue
 from ....sources import build_source_components
+from ....utils import GeoEnricher
 from ..repositories.node_detail_backfill_repository import (
     NodeDetailBackfillRepository,
     NodeDetailBackfillSummary,
 )
+from ..source.exceptions import NodeForbiddenException, NodeNotFoundException
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,8 @@ class NodeDetailBackfillService:
         )
         self.queue = RedisFifoQueue(context.redis_client, self.QUEUE_NAME)
         self._round_state: NodeDetailBackfillRoundState | None = None
+
+        self.geo_enricher = GeoEnricher(context.redis_client)
 
     async def run(self) -> None:
         """常驻运行节点详情补全任务。"""
@@ -149,14 +153,30 @@ class NodeDetailBackfillService:
             if not bundle:
                 raise ValueError("node detail payload parse failed")
 
+
+            if bundle.primary_node:
+                await self._enrich_node(bundle.primary_node)
+
             await self.repository.update_primary_node(bundle)
             if self._round_state is not None:
                 self._round_state.success_count += 1
             logger.info("node_detail_backfill: 节点消费成功 node_id=%s", node_id)
+
+        # 1. 捕获 404/403 异常，直接丢弃节点，不重新入队
+        except (NodeNotFoundException, NodeForbiddenException) as exc:
+            if self._round_state is not None:
+                self._round_state.failed_count += 1
+            logger.warning(
+                "node_detail_backfill: 节点不存在或禁止访问，已丢弃 node_id=%s error=%s",
+                node_id,
+                exc,
+            )
+            # 不重新入队，直接丢弃
+
+        # 2. 其他异常重新放回队尾，避免节点丢失
         except Exception as exc:
-            # 1. 失败节点必须重新放回队尾，避免节点丢失。
-            # 2. 失败日志单独打印，便于后续排查接口异常或脏数据。
-            # 3. 命中 429 时，client 内部会按现有 ASL 机制冷却 30 秒后返回。
+            # 失败节点重新放回队尾，避免节点丢失。
+            # 命中 429 时，client 内部会按现有 ASL 机制冷却 30 秒后返回。
             requeued = await self.queue.requeue_to_tail(node_id)
             if self._round_state is not None:
                 self._round_state.failed_count += 1
@@ -211,4 +231,31 @@ class NodeDetailBackfillService:
 
         wait_seconds = int((next_start_at - datetime.now()).total_seconds())
         return max(wait_seconds, 0)
+
+    async def _enrich_node(self, node) -> None:
+        """对单个节点进行地理增强。"""
+        if not node.lat or not node.lon:
+            return
+
+        candidates = [{"latitude": node.lat, "longitude": node.lon}]
+        try:
+            enriched = await self.geo_enricher.enrich_nodes(candidates)
+            if enriched:
+                geo = enriched[0]
+                node.country = geo.get("geo_country_code", "") or node.country
+                node.continent = geo.get("continent", "") or node.continent
+                node.city = geo.get("city", "") or node.city
+                logger.debug(
+                    "node_detail_backfill: 节点地理增强完成 node_id=%s country=%s continent=%s city=%s",
+                    node.node_id,
+                    node.country,
+                    node.continent,
+                    node.city,
+                )
+        except Exception as exc:
+            logger.warning(
+                "node_detail_backfill: 节点地理增强失败 node_id=%s error=%s",
+                node.node_id,
+                exc,
+            )
 

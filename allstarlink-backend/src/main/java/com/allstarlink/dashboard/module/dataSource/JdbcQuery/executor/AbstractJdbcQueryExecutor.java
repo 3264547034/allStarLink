@@ -6,6 +6,7 @@ import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryRequest
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.domain.QueryResult;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.util.JdbcQueryErrorCode;
 import com.allstarlink.dashboard.module.dataSource.JdbcQuery.util.SqlSafetyValidator;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.util.CollectionUtils;
 
@@ -17,6 +18,7 @@ import java.util.Map;
  *
  * @author Codex
  */
+@Slf4j
 public abstract class AbstractJdbcQueryExecutor implements JdbcQueryExecutor {
 
     private final SqlSafetyValidator sqlSafetyValidator;
@@ -31,8 +33,13 @@ public abstract class AbstractJdbcQueryExecutor implements JdbcQueryExecutor {
         validateRequest(request, context);
         sqlSafetyValidator.validate(request.getSql());
         try {
-            // 2. 委派子类执行具体数据源查询，并统一补齐结果默认值。
+            // 2. 记录执行耗时，便于排查慢查询。
+            long startTime = System.currentTimeMillis();
             QueryResult result = doExecute(request, context);
+            long elapsed = System.currentTimeMillis() - startTime;
+            long rowCount = result == null ? 0L : (result.getRowCount() != null ? result.getRowCount() : 0L);
+            log.info("JDBC query completed, schemaId={}, engineType={}, elapsed={}ms, rowCount={}",
+                    context.getSchemaId(), context.getEngineType(), elapsed, rowCount);
             if (result.getRows() == null) {
                 result.setRows(Collections.emptyList());
             }

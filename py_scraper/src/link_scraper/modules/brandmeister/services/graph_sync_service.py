@@ -24,7 +24,6 @@ class BrandMeisterGraphSyncService:
         self.context = context
         self.mysql_repository = BrandMeisterMySQLRepository(
             context.relational_storage_manager,
-            context.clickhouse_storage_manager,
         )
         self.graph_repository = BrandMeisterGraphRepository(context.graph_storage_manager)
         self.topology_task_repository = Neo4jTopologyTaskRepository(context.relational_storage_manager)

@@ -221,7 +221,7 @@ class Settings:
                 db=int(os.getenv("REDIS_DB", "0")),
             ),
             mysql=MySQLConfig(
-                host=os.getenv("MYSQL_HOST", "8.136.185.180"),
+                host=os.getenv("MYSQL_HOST", "120.55.68.52"),
                 user=os.getenv("MYSQL_USER", "root"),
                 password=os.getenv("MYSQL_PASSWORD", "0595"),
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
@@ -265,7 +265,7 @@ class Settings:
                     asl_online_count_url="https://www.allstarlink.org/starwars.php?total=1&1773825672828",
                 ),
                 network=NetworkRuntimeConfig(
-                    rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "40")),
+                    rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "20")),
                     rate_limit_window=int(os.getenv("ALLSTARLINK_RATE_LIMIT_WINDOW", "60")),
                     max_retries=int(os.getenv("ALLSTARLINK_MAX_RETRIES", os.getenv("MAX_RETRIES", "3"))),
                     retry_backoff=int(
@@ -274,8 +274,8 @@ class Settings:
                     cooldown_429=int(
                         os.getenv("ALLSTARLINK_COOLDOWN_429", os.getenv("COOLDOWN_429", "30"))
                     ),
-                    request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "1.3")),
-                    request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "1.5")),
+                    request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "3.0")),
+                    request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "3.5")),
                     request_timeout_seconds=float(
                         os.getenv(
                             "ALLSTARLINK_REQUEST_TIMEOUT_SECONDS",
@@ -477,7 +477,7 @@ class Settings:
             ),
             source_name=source_name,
             enabled_modules=enabled_modules,
-            enable_graph_sync=_read_bool_env("ENABLE_GRAPH_SYNC", True),
+            enable_graph_sync=_read_bool_env("ENABLE_GRAPH_SYNC", False),
         )
 
 

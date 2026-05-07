@@ -21,7 +21,8 @@ public enum FilterOperatorEnum {
     IN,
     NOT_IN,
     LIKE,
-    IS_NULL;
+    IS_NULL,
+    IS_NOT_NULL;
 
     public static FilterOperatorEnum fromCode(String code) {
         // 1. 先校验操作符是否传入，避免条件构造阶段出现空分支。

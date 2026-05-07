@@ -78,12 +78,21 @@ public class ExternalJdbcResourceManager {
 
     private HikariDataSource createDataSource(JdbcDataSourceMetaDto dataSourceMeta,
                                               MetaSchemaConfigDto config) {
-        // 1. 当前阶段仅实现 MySQL 连接创建，其他引擎统一走受控异常出口。
-        if (EngineType.MYSQL != dataSourceMeta.getEngineType()) {
-            throw new BusinessException(JdbcQueryErrorCode.UNSUPPORTED_ENGINE, "暂不支持的数据源引擎: " + dataSourceMeta.getEngineType());
+        // 1. 先按引擎类型路由到对应的数据源构建逻辑，保持不同 JDBC 方言职责清晰。
+        if (EngineType.MYSQL == dataSourceMeta.getEngineType()) {
+            return createMysqlDataSource(dataSourceMeta, config);
+        }
+        if (EngineType.CLICKHOUSE == dataSourceMeta.getEngineType()) {
+            return createClickHouseDataSource(dataSourceMeta, config);
         }
 
-        // 2. 构建连接池参数，保证查询场景下的连接复用和基本稳定性。
+        // 2. 未支持的引擎统一走受控异常出口，避免静默回退到错误的数据源配置。
+        throw new BusinessException(JdbcQueryErrorCode.UNSUPPORTED_ENGINE, "暂不支持的数据源引擎: " + dataSourceMeta.getEngineType());
+    }
+
+    private HikariDataSource createMysqlDataSource(JdbcDataSourceMetaDto dataSourceMeta,
+                                                   MetaSchemaConfigDto config) {
+        // 1. 构建 MySQL 连接池参数，延续当前查询场景下的连接复用和稳定性配置。
         HikariDataSource dataSource = new HikariDataSource();
         dataSource.setDriverClassName("com.mysql.cj.jdbc.Driver");
         dataSource.setJdbcUrl(metaSchemaJdbcSupport.buildMysqlJdbcUrl(dataSourceMeta.getSchemaName(), config));
@@ -91,6 +100,27 @@ public class ExternalJdbcResourceManager {
         dataSource.setPassword(config.getPassword());
         dataSource.setPoolName("jdbc-query-" + dataSourceMeta.getSchemaId());
         dataSource.setMaximumPoolSize(5);
+        dataSource.setMinimumIdle(1);
+        dataSource.setConnectionTimeout(30000L);
+        dataSource.setValidationTimeout(5000L);
+        dataSource.setIdleTimeout(300000L);
+        dataSource.setMaxLifetime(540000L);
+        dataSource.setKeepaliveTime(120000L);
+        return dataSource;
+    }
+
+    private HikariDataSource createClickHouseDataSource(JdbcDataSourceMetaDto dataSourceMeta,
+                                                        MetaSchemaConfigDto config) {
+        // 1. 构建 ClickHouse 连接池参数，保持与 JDBC 查询框架一致的资源生命周期管理方式。
+        HikariDataSource dataSource = new HikariDataSource();
+        dataSource.setDriverClassName("com.clickhouse.jdbc.ClickHouseDriver");
+        dataSource.setJdbcUrl(metaSchemaJdbcSupport.buildClickHouseJdbcUrl(dataSourceMeta.getSchemaName(), config));
+        dataSource.setUsername(config.getUsername());
+        dataSource.setPassword(config.getPassword());
+        dataSource.setPoolName("jdbc-query-" + dataSourceMeta.getSchemaId());
+
+        // 2. ClickHouse 查询以批量读取为主，连接池规模保持保守，避免无意义占用 HTTP/JDBC 连接。
+        dataSource.setMaximumPoolSize(3);
         dataSource.setMinimumIdle(1);
         dataSource.setConnectionTimeout(30000L);
         dataSource.setValidationTimeout(5000L);

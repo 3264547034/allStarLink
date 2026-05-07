@@ -8,29 +8,29 @@
   --tech-magenta: #38bdf8;
   --tech-violet: #1d4ed8;
 
-  --bg-primary: #ffffff;
-  --bg-secondary: #f8fafc;
-  --bg-card: #ffffff;
-  --bg-card-hover: #f8fafc;
-  --bg-gradient: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --bg-primary: #000000;
+  --bg-secondary: #000000;
+  --bg-card: rgba(17, 24, 39, 0.9);
+  --bg-card-hover: rgba(30, 41, 59, 0.94);
+  --bg-gradient: linear-gradient(180deg, rgba(17, 24, 39, 0.94) 0%, rgba(15, 23, 42, 0.92) 100%);
 
-  --surface-primary: #ffffff;
-  --surface-secondary: #f1f5f9;
-  --surface-elevated: #e2e8f0;
+  --surface-primary: rgba(15, 23, 42, 0.9);
+  --surface-secondary: rgba(30, 41, 59, 0.9);
+  --surface-elevated: rgba(51, 65, 85, 0.92);
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-disabled: #94a3b8;
-  --text-accent: #2563eb;
+  --text-primary: #e5eefb;
+  --text-secondary: #94a3b8;
+  --text-disabled: #64748b;
+  --text-accent: #60a5fa;
 
   --success: #16a34a;
   --warning: #d97706;
   --error: #dc2626;
   --info: #0284c7;
 
-  --border-primary: #dbeafe;
-  --border-secondary: #e2e8f0;
-  --divider: #cbd5e1;
+  --border-primary: rgba(96, 165, 250, 0.34);
+  --border-secondary: rgba(148, 163, 184, 0.24);
+  --divider: rgba(148, 163, 184, 0.22);
 
   --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
@@ -69,7 +69,7 @@
 }
 
 html {
-  background: #ffffff;
+  background: #000000;
   color: var(--text-primary);
   font-family: var(--font-family);
 }
@@ -77,7 +77,9 @@ html {
 body {
   margin: 0;
   padding: 0;
-  background: #ffffff;
+  background:
+    radial-gradient(circle at top left, rgba(37, 99, 235, 0.16), transparent 22%),
+    linear-gradient(180deg, #000000 0%, #020617 100%);
   min-height: 100vh;
   font-family: var(--font-family);
   color: var(--text-primary);
@@ -174,113 +176,4 @@ body {
   background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.08), transparent);
   background-size: 200% 100%;
   animation: shimmer 2s infinite;
-}
-
-.el-button--primary {
-  background: var(--primary-gradient);
-  border-color: var(--primary-color);
-  color: #ffffff;
-  box-shadow: var(--shadow-sm);
-  transition: all var(--duration-normal);
-}
-
-.el-button--primary:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-}
-
-.el-card {
-  background: var(--bg-card);
-  border-color: var(--border-secondary);
-  color: var(--text-primary);
-}
-
-.el-table {
-  background: var(--bg-card);
-  color: var(--text-primary);
-}
-
-.el-table th.el-table__cell {
-  background: var(--surface-secondary);
-  color: var(--text-primary);
-  border-color: var(--border-secondary);
-}
-
-.el-table td.el-table__cell {
-  border-color: var(--border-secondary);
-  color: var(--text-primary);
-}
-
-.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-  background: #fcfdff;
-}
-
-.el-input__inner {
-  background: var(--surface-primary);
-  border-color: var(--border-secondary);
-  color: var(--text-primary);
-}
-
-.el-input__inner:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
-}
-
-.el-select-dropdown {
-  background: var(--bg-card);
-  border-color: var(--border-secondary);
-}
-
-.el-select-dropdown__item {
-  color: var(--text-primary);
-}
-
-.el-select-dropdown__item:hover {
-  background: #eff6ff;
-}
-
-.el-dialog {
-  background: var(--bg-card);
-  border: 1px solid var(--border-secondary);
-  box-shadow: var(--shadow-xl);
-}
-
-.el-dialog__header {
-  background: var(--surface-secondary);
-  border-bottom: 1px solid var(--border-secondary);
-}
-
-.el-dialog__title {
-  color: var(--text-primary);
-}
-
-.el-pagination {
-  color: var(--text-primary);
-}
-
-.el-pagination button {
-  background: #ffffff;
-  color: var(--text-primary);
-  border-color: var(--border-secondary);
-}
-
-.el-pagination button:hover {
-  background: #eff6ff;
-  border-color: var(--primary-color);
-}
-
-.el-pagination .el-pager li {
-  background: #ffffff;
-  color: var(--text-primary);
-  border-color: var(--border-secondary);
-}
-
-.el-pagination .el-pager li:hover {
-  background: #eff6ff;
-}
-
-.el-pagination .el-pager li.is-active {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
-  color: #ffffff;
 }

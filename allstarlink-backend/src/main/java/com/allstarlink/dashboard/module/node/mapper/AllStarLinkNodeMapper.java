@@ -25,7 +25,7 @@ public interface AllStarLinkNodeMapper {
     @Select({
             "<script>",
             "select count(1)",
-            "from dim_nodes",
+            "from dim_asl_node_detail",
             "<where>",
             "<if test=\"request.nodeType != null and request.nodeType != ''\">",
             " and node_type = #{request.nodeType}",
@@ -81,7 +81,7 @@ public interface AllStarLinkNodeMapper {
             " last_seen as lastSeen,",
             " current_link_count as currentLinkCount,",
             " update_time as updateTime",
-            "from dim_nodes",
+            "from dim_asl_node_detail",
             "<where>",
             "<if test=\"request.nodeType != null and request.nodeType != ''\">",
             " and node_type = #{request.nodeType}",
@@ -172,7 +172,7 @@ public interface AllStarLinkNodeMapper {
             " max_uptime as maxUptime,",
             " current_link_count as currentLinkCount,",
             " city",
-            "from dim_nodes",
+            "from dim_asl_node_detail",
             "where node_type = #{nodeType} and node_id = #{nodeId}",
             "limit 1"
     })

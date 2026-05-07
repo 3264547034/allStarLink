@@ -32,8 +32,8 @@ public class AllStarLinkNodeDO {
     private LocalDateTime firstSeenAt;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
-    private BigDecimal latitude;
-    private BigDecimal longitude;
+    private Double latitude;
+    private Double longitude;
     private String locationDesc;
     private Boolean isMobile;
     private String appVersion;

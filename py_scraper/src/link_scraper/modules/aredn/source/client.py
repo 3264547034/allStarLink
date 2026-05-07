@@ -23,6 +23,13 @@ class ArednClient:
         self.session: Optional[aiohttp.ClientSession] = None
 
     async def fetch_node_list(self) -> Optional[ArednWorldMapPayload]:
+        """获取 AREDN 世界地图聚合快照。
+
+        从 AREDN 官方接口抓取 out.json，包含所有在线节点的完整信息。
+
+        Returns:
+            AREDN 世界地图 payload，失败返回 None
+        """
         logger.info("aredn.online_snapshot: 开始抓取 out.json")
         payload = await self._request_json_with_retries()
         if not isinstance(payload, dict):
@@ -32,9 +39,28 @@ class ArednClient:
         return worldmap_payload
 
     async def fetch_node_online_map(self):
+        """获取节点地图原始响应（Protocol 占位符）。
+
+        AREDN 数据源不需要此方法，仅为满足 SourceClient Protocol 接口约束。
+        AREDN 使用 fetch_node_list() 获取包含地图信息的聚合快照。
+
+        Returns:
+            None（不支持）
+        """
         return None
 
     async def fetch_node_detail(self, node_id: int):
+        """获取节点详情原始响应（Protocol 占位符）。
+
+        AREDN 数据源不需要此方法，仅为满足 SourceClient Protocol 接口约束。
+        AREDN 的节点详情已包含在 fetch_node_list() 返回的聚合快照中。
+
+        Args:
+            node_id: 节点 ID
+
+        Returns:
+            None（不支持）
+        """
         return None
 
     async def close(self) -> None:

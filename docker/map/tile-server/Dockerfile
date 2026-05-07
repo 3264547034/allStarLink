@@ -4,4 +4,4 @@ FROM maptiler/tileserver-gl-light:latest
 # 2. TileServer 会自动识别该目录下的 mbtiles 文件并对外提供访问。
 WORKDIR /data
 
-CMD ["tileserver-gl-light", "--port", "8080"]
+CMD ["--port", "8080"]

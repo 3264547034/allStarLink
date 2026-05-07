@@ -390,6 +390,25 @@ Playwright 实测可见信息包括：
 
 - 地址模式：`https://stats.allstarlink.org/api/stats/<NODE_ID>`
 - 返回格式：`JSON`
+- 返回结构存在“在线节点 / 离线节点”差异，不能假设 `stats`、`stats.user_node`、`stats.data` 一定完整存在
+
+### 2.6.0 在线 / 离线节点返回差异
+
+- 在线节点
+  - 通常会返回较完整的 `stats`
+  - 常见可用字段包括：
+    - `stats.user_node`
+    - `stats.data`
+    - `stats.data.linkedNodes`
+  - 当前节点的在线状态通常可以从 `stats.user_node.Status` 读取
+- 离线节点
+  - 可能没有可用的在线状态字段
+  - 也可能出现 `stats` 为 `null`、`stats.user_node` 缺失、`stats.data` 缺失等情况
+  - 即使 `stats` 不完整，顶层 `node` 仍可能存在，并且可用于读取节点静态信息
+- 结论
+  - 解析策略不能只依赖 `stats.user_node`
+  - 应优先尝试读取 `stats.user_node`；若不存在或不可用，再回退读取顶层 `node`
+  - 在线判断不能只根据“有没有详情接口返回”，而应基于 `Status` 是否存在以及其取值
 
 ### 2.6.1 详情接口样本 2000
 
@@ -444,26 +463,59 @@ Playwright 实测可见信息包括：
 
 - `stats`
   - 节点详情主体
+  - 在线节点通常较完整
+  - 离线节点场景下可能为 `null`，或其内部字段不完整
 - `node`
-  - 当前查询的节点编号
+  - 当前节点的静态主档对象
+  - 当 `stats.user_node` 不可用时，可作为静态字段回退来源
 - `keyups`
   - 当前响应中的 keyup 事件列表
 - `time`
-  - 当前响应时间戳
+  - 当前响应耗时或接口统计时间
 
 ### 2.6.3 `stats` 字段含义
 
 - `stats.node`
   - 当前节点编号
+- `stats.id`
+  - 详情记录主键或统计记录标识
 - `stats.data`
-  - 当前节点的连接关系数据
+  - 当前节点的动态统计与连接关系数据
 - `stats.user_node`
   - 当前节点的主档信息
+  - 若节点在线，通常这里最完整
+  - 若节点离线，这个对象可能不存在，或其中缺少 `Status`
+- `stats.created_at`
+  - 该统计记录创建时间
+- `stats.updated_at`
+  - 该统计记录最近更新时间
 
 ### 2.6.4 `stats.data` 字段含义
 
+- `apprptuptime`
+  - 当前上报运行时长
+- `totalexecdcommands`
+  - 累积执行命令次数
+- `totalkeyups`
+  - 累积 keyup 次数
+- `totaltxtime`
+  - 累积发射时长
+- `apprptvers`
+  - 软件版本
+- `timeouts`
+  - 超时次数
 - `links`
   - 已连接节点编号数组
+- `keyed`
+  - 当前是否处于 keyed 状态
+- `time`
+  - 当前统计时间戳
+- `seqno`
+  - 序列号
+- `keytime`
+  - keyed 相关时长或时间计数
+- `totalkerchunks`
+  - talker 分片统计值
 - `nodes`
   - 连接模式字符串
   - 每段通常由“连接类型前缀 + 节点编号”组成
@@ -478,8 +530,10 @@ Playwright 实测可见信息包括：
   - 所属用户编号
 - `Status`
   - 当前状态
+  - 在线节点通常存在
+  - 离线节点不应假设该字段一定存在
 - `name`
-  - 节点名称
+  - 节点号
 - `callsign`
   - 呼号
 - `ipaddr`
@@ -502,6 +556,30 @@ Playwright 实测可见信息包括：
   - 是否带有 `nnx` 标记
 - `server`
   - 节点所在服务器与站点信息
+
+### 2.6.5.1 顶层 `node` 的含义
+
+- 顶层 `node` 与 `stats.user_node` 字段结构高度接近
+- 在离线节点场景下，顶层 `node` 更适合作为静态字段兜底来源
+- 可从顶层 `node` 读取的常见静态字段包括：
+  - `Node_ID`
+  - `User_ID`
+  - `Status`
+  - `name`
+  - `ipaddr`
+  - `port`
+  - `node_frequency`
+  - `node_tone`
+  - `callsign`
+  - `access_reverseautopatch`
+  - `access_telephoneportal`
+  - `access_webtransceiver`
+  - `access_functionlist`
+  - `is_nnx`
+  - `server`
+- 实际采集建议
+  - 主节点基础信息优先取 `stats.user_node`
+  - 若 `stats.user_node` 不存在、为 `null` 或不完整，则回退到顶层 `node`
 
 ### 2.6.6 `stats.user_node.server` 字段含义
 

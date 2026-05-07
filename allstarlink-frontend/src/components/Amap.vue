@@ -519,7 +519,7 @@ onUnmounted(() => {
   top: 10px;
   left: 10px;
   z-index: 1000;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: rgba(15, 23, 42, 0.92);
   padding: 8px 12px;
   border-radius: 4px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -538,8 +538,8 @@ onUnmounted(() => {
   width: 100%;
   height: 500px;
   position: relative;
-  background-color: #f0f0f0;
-  border: 1px solid #ddd;
+  background-color: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 .node-popup {
@@ -547,7 +547,7 @@ onUnmounted(() => {
   top: 10px;
   right: 10px;
   width: 300px;
-  background-color: white;
+  background-color: rgba(15, 23, 42, 0.96);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   z-index: 1000;
@@ -589,6 +589,7 @@ onUnmounted(() => {
 .popup-content p {
   margin: 8px 0;
   font-size: 14px;
+  color: var(--text-primary);
 }
 
 .status-active {

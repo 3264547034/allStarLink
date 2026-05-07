@@ -61,6 +61,23 @@
           />
         </div>
 
+        <div class="toolbar-item topology-mode-item">
+          <span class="label">拓扑模式</span>
+          <el-radio-group v-model="topologyMode" size="small">
+            <el-radio-button label="N_HOP">N-hop</el-radio-button>
+            <el-radio-button label="CONNECTED_NETWORK">整个网络</el-radio-button>
+          </el-radio-group>
+          <el-input-number
+            v-if="topologyMode === 'N_HOP'"
+            v-model="subgraphHop"
+            class="hop-input"
+            :min="1"
+            :max="20"
+            :step="1"
+            controls-position="right"
+          />
+        </div>
+
       </div>
 
       <div class="toolbar-side">
@@ -172,19 +189,24 @@
         </el-table-column>
       </el-table>
     </div>
+
+    <!-- 节点信息弹窗 -->
+    <NodeInfoDialog ref="nodeInfoDialogRef" />
   </el-card>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import maplibregl from 'maplibre-gl'
 import { LineLayer, ScatterplotLayer } from '@deck.gl/layers'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import NodeInfoDialog from '@/components/NodeInfoDialog.vue'
 import {
   getAllEdges,
-  getEdgesByNode,
   getHistoryBatches,
+  getNetworkByNode,
+  getSubgraphByNode,
   getTileMeta,
   getTopConnectedNodes,
   triggerBuildBatch
@@ -204,6 +226,8 @@ const MARKER_ICON_IDS = {
   muted: 'history-marker-muted'
 }
 const TOP_NODE_LIMIT = 20
+const TOPOLOGY_MODE_N_HOP = 'N_HOP'
+const TOPOLOGY_MODE_CONNECTED_NETWORK = 'CONNECTED_NETWORK'
 const SOURCE_OPTIONS = [
   {
     code: 'allstarlink',
@@ -226,6 +250,7 @@ const SOURCE_OPTIONS = [
 ]
 
 const mapRef = ref(null)
+const nodeInfoDialogRef = ref(null)
 const currentSource = ref(SOURCE_OPTIONS[0].code)
 const availableBatchItems = ref([])
 const selectedBatchNo = ref('')
@@ -234,12 +259,14 @@ const loadingBatch = ref(false)
 const emptyMessage = ref('')
 const statusMessage = ref('正在准备历史地图。')
 const searchNodeId = ref('')
+const topologyMode = ref(TOPOLOGY_MODE_N_HOP)
+const subgraphHop = ref(1)
 const allTopologyEnabled = ref(false)
 const allTopologyLoading = ref(false)
 const allTopologyEdges = ref([])
 const selectedNode = ref(null)
-const selectedEdges = ref([])
-const selectedRelatedNodes = ref([])
+const selectedGraphEdges = ref([])
+const selectedGraphNodes = ref([])
 const topConnectedNodes = ref([])
 const topNodesLoading = ref(false)
 
@@ -337,18 +364,23 @@ const latestPreferredBatchNo = computed(() => {
   return latestGeneratedBatchNo.value || latestSelectableBatchNo.value
 })
 
-const nodeEdgeCount = computed(() => selectedEdges.value.length)
+const nodeEdgeCount = computed(() => selectedGraphEdges.value.length)
+
+const focusNodeCount = computed(() => selectedGraphNodes.value.length)
+
+const currentTopologyModeLabel = computed(() => {
+  if (topologyMode.value === TOPOLOGY_MODE_CONNECTED_NETWORK) {
+    return '整个网络'
+  }
+  return `${subgraphHop.value}-hop`
+})
 
 const isFocusMode = computed(() => Boolean(selectedNode.value?.nodeId))
 
 const focusNodeIds = computed(() => {
   const nodeIds = []
 
-  if (selectedNode.value?.nodeId) {
-    nodeIds.push(String(selectedNode.value.nodeId))
-  }
-
-  selectedRelatedNodes.value.forEach((item) => {
+  selectedGraphNodes.value.forEach((item) => {
     if (item?.nodeId == null) {
       return
     }
@@ -499,22 +531,14 @@ function buildDefaultPointIconImage() {
 function buildFocusNodeLayer() {
   const nodes = []
 
-  if (selectedNode.value?.longitude != null && selectedNode.value?.latitude != null) {
-    nodes.push({
-      longitude: selectedNode.value.longitude,
-      latitude: selectedNode.value.latitude,
-      isPrimary: true
-    })
-  }
-
-  selectedRelatedNodes.value.forEach((item) => {
+  selectedGraphNodes.value.forEach((item) => {
     if (item?.longitude == null || item?.latitude == null) {
       return
     }
     nodes.push({
       longitude: item.longitude,
       latitude: item.latitude,
-      isPrimary: false
+      isPrimary: Boolean(item.isPrimary)
     })
   })
 
@@ -560,7 +584,7 @@ function buildViewportEdgeLayer() {
 function buildFocusEdgeLayer() {
   return new LineLayer({
     id: 'focus-edge-layer',
-    data: selectedEdges.value,
+    data: selectedGraphEdges.value,
     pickable: false,
     getSourcePosition: (item) => [item.sourceLng, item.sourceLat],
     getTargetPosition: (item) => [item.targetLng, item.targetLat],
@@ -628,21 +652,21 @@ function updatePointLayerAppearance() {
 
 function clearFocusLayers() {
   selectedNode.value = null
-  selectedEdges.value = []
-  selectedRelatedNodes.value = []
+  selectedGraphEdges.value = []
+  selectedGraphNodes.value = []
   updatePointLayerAppearance()
   updateDeckLayers()
 }
 
-function normalizeNodePayload(payload) {
+function normalizeGraphPayload(payload) {
   if (!payload) {
-    return { primaryNode: null, relatedNodes: [] }
+    return { primaryNode: null, graphNodes: [] }
   }
 
   const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
   return {
     primaryNode: nodes.find((item) => item.isPrimary) || nodes[0] || null,
-    relatedNodes: nodes.filter((item) => !item.isPrimary)
+    graphNodes: nodes
   }
 }
 
@@ -778,26 +802,33 @@ async function loadTopConnectedNodes(batchNo) {
   }
 }
 
-async function loadNodeEdges(nodeId) {
+async function loadNodeTopology(nodeId, options = {}) {
   if (!selectedBatchNo.value || !nodeId) {
     return
   }
 
+  const shouldFocusMap = options.focusMap !== false
+
   try {
     statusMessage.value = `正在加载节点 ${nodeId} 的一跳关系。`
-    const payload = await getEdgesByNode(currentSource.value, selectedBatchNo.value, nodeId, 5000)
-    const normalizedNodes = normalizeNodePayload(payload)
+    const payload = topologyMode.value === TOPOLOGY_MODE_CONNECTED_NETWORK
+      ? await getNetworkByNode(currentSource.value, selectedBatchNo.value, nodeId)
+      : await getSubgraphByNode(currentSource.value, selectedBatchNo.value, nodeId, subgraphHop.value)
+    const normalizedNodes = normalizeGraphPayload(payload)
 
     // 1. 查询节点拓扑后，切换到聚焦态，只显示该节点及其一跳关系。
     // 2. 再更新高亮图层，让地图只突出当前节点和其一跳邻居。
     // 3. 如果主节点有坐标，再把地图移动到该节点附近，便于观察局部拓扑。
     selectedNode.value = normalizedNodes.primaryNode
-    selectedRelatedNodes.value = normalizedNodes.relatedNodes
-    selectedEdges.value = normalizeEdges(payload?.edges)
+    selectedGraphNodes.value = normalizedNodes.graphNodes
+    selectedGraphEdges.value = normalizeEdges(payload?.edges)
     updatePointLayerAppearance()
     updateDeckLayers()
 
-    if (selectedNode.value?.longitude != null && selectedNode.value?.latitude != null && mapInstance) {
+    if (shouldFocusMap
+      && selectedNode.value?.longitude != null
+      && selectedNode.value?.latitude != null
+      && mapInstance) {
       mapInstance.easeTo({
         center: [selectedNode.value.longitude, selectedNode.value.latitude],
         zoom: Math.max(Math.floor(mapInstance.getZoom()), 8),
@@ -805,11 +836,11 @@ async function loadNodeEdges(nodeId) {
       })
     }
 
-    statusMessage.value = `节点 ${nodeId} 已高亮，共加载 ${selectedEdges.value.length} 条一跳关系。`
+    statusMessage.value = `节点 ${nodeId} 已高亮，共加载 ${selectedGraphNodes.value.length} 个节点、${selectedGraphEdges.value.length} 条边。`
   } catch (error) {
     selectedNode.value = null
-    selectedRelatedNodes.value = []
-    selectedEdges.value = []
+    selectedGraphNodes.value = []
+    selectedGraphEdges.value = []
     updatePointLayerAppearance()
     updateDeckLayers()
     statusMessage.value = error?.message || '节点关系接口暂不可用。'
@@ -831,7 +862,7 @@ async function handleNodeSearch() {
     return
   }
 
-  await loadNodeEdges(nodeId)
+  await loadNodeTopology(nodeId)
 }
 
 async function handleAllTopologyToggle() {
@@ -859,7 +890,7 @@ async function handleLocateTopNode(row) {
     return
   }
 
-  await loadNodeEdges(String(row.nodeId))
+  await loadNodeTopology(String(row.nodeId))
 }
 
 function resolveClickedNodeId(event) {
@@ -891,7 +922,13 @@ function bindMapEvents() {
       return
     }
 
-    await loadNodeEdges(nodeId)
+    /* 1. 打开节点信息弹窗 */
+    if (nodeInfoDialogRef.value) {
+      nodeInfoDialogRef.value.open(currentSource.value, nodeId)
+    }
+
+    /* 2. 加载节点拓扑 */
+    await loadNodeTopology(nodeId)
   })
 
   mapInstance.on('mousemove', (event) => {
@@ -1031,6 +1068,21 @@ async function handleSourceChange(source) {
   await renderBatch(selectedBatchNo.value)
 }
 
+watch([topologyMode, subgraphHop], async ([nextMode, nextHop], [prevMode, prevHop]) => {
+  if (nextMode === prevMode && nextHop === prevHop) {
+    return
+  }
+
+  if (!selectedNode.value?.nodeId || !selectedBatchNo.value) {
+    return
+  }
+
+  // 1. 先监听拓扑模式和 hop 级别，确保用户切换参数后立即触发当前节点的重算。
+  // 2. 再复用现有节点拓扑查询逻辑，避免维护多套请求与高亮状态。
+  // 3. 若当前节点已被选中，则无需再次点击，直接按新参数刷新地图聚焦结果。
+  await loadNodeTopology(String(selectedNode.value.nodeId), { focusMap: false })
+})
+
 onMounted(async () => {
   // 1. 先初始化底图和 deck 叠加层。
   // 2. 再预加载近 7 天批次状态，用于月-日-小时控件展示“无数据 / 可生成 / 已生成”。
@@ -1079,8 +1131,8 @@ onBeforeUnmount(() => {
   width: 420px;
   padding: 4px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #dbeafe 0%, #e2e8f0 100%);
-  border: 1px solid #bfdbfe;
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.96) 0%, rgba(15, 23, 42, 0.98) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.32);
   overflow: hidden;
 }
 
@@ -1090,7 +1142,7 @@ onBeforeUnmount(() => {
   bottom: 4px;
   left: 4px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #2563eb 0%, #0f172a 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%);
   box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
   transition: transform 0.26s ease;
 }
@@ -1102,7 +1154,7 @@ onBeforeUnmount(() => {
   padding: 10px 18px;
   border: 0;
   background: transparent;
-  color: #475569;
+  color: #94a3b8;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
@@ -1118,7 +1170,7 @@ onBeforeUnmount(() => {
   display: block;
   font-size: 18px;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--text-primary);
 }
 
 .toolbar {
@@ -1129,7 +1181,7 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #f8fafc 0%, #eef6ff 100%);
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
 }
 
 .toolbar-main {
@@ -1177,20 +1229,20 @@ onBeforeUnmount(() => {
 
 .label {
   white-space: nowrap;
-  color: #374151;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
 .map-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 16px;
-  margin-bottom: 16px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  margin-bottom: 20px;
 }
 
 .map-shell {
   position: relative;
-  min-height: 560px;
+  min-height: 720px;
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid #dbe4f0;
@@ -1200,7 +1252,7 @@ onBeforeUnmount(() => {
 .map-canvas {
   width: 100%;
   height: 100%;
-  min-height: 560px;
+  min-height: 720px;
 }
 
 .map-mask {
@@ -1210,8 +1262,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(255, 255, 255, 0.85);
-  color: #334155;
+  background: rgba(2, 6, 23, 0.72);
+  color: #e2e8f0;
   font-size: 15px;
 }
 
@@ -1229,18 +1281,19 @@ onBeforeUnmount(() => {
   padding: 16px;
   border: 1px solid #e5e7eb;
   border-radius: 14px;
-  background: #ffffff;
+  background: rgba(15, 23, 42, 0.92);
 }
 
 .panel-block h3 {
   margin: 0 0 12px;
   font-size: 15px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .panel-block p {
   margin: 0;
   line-height: 1.7;
+  color: var(--text-primary);
 }
 
 .detail-row {
@@ -1248,15 +1301,15 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  color: #475569;
+  color: #cbd5e1;
 }
 
 .detail-row strong {
-  color: #0f172a;
+  color: #f8fafc;
 }
 
 .muted {
-  color: #64748b;
+  color: #94a3b8 !important;
 }
 
 .legend-list {
@@ -1269,7 +1322,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #475569;
+  color: #cbd5e1;
   font-size: 13px;
 }
 
@@ -1316,7 +1369,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
-  background: #ffffff;
+  background: rgba(15, 23, 42, 0.92);
 }
 
 .table-header {
@@ -1330,12 +1383,12 @@ onBeforeUnmount(() => {
 .table-header h3 {
   margin: 0 0 6px;
   font-size: 16px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .table-header p {
   margin: 0;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1390,7 +1443,7 @@ onBeforeUnmount(() => {
 
   .map-shell,
   .map-canvas {
-    min-height: 420px;
+    min-height: 500px;
   }
 }
 </style>

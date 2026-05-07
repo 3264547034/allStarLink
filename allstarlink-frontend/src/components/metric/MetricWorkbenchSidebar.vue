@@ -13,6 +13,7 @@
         v-model="keyword"
         clearable
         placeholder="搜索指标名称"
+        style="width: 50%"
       />
       <div class="filter-row">
         <el-select v-model="typeFilter" placeholder="指标类型" clearable>

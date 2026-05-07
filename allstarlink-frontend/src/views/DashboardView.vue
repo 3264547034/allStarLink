@@ -147,24 +147,25 @@ onMounted(() => {
 
 <style scoped>
 .dashboard {
-  padding: 20px;
-  max-width: 1400px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  padding: 24px 32px 40px;
+  margin: 0;
 }
 
 .page-header {
-  text-align: center;
-  margin-bottom: 30px;
+  text-align: left;
+  margin-bottom: 28px;
 }
 
 .page-header h1 {
   margin: 0 0 10px;
-  font-size: 32px;
+  font-size: 34px;
   color: var(--text-primary);
 }
 
 .overview-cards {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
 
 .datasource-card {
@@ -182,7 +183,7 @@ onMounted(() => {
   padding: 18px;
   border: 1px solid var(--border-secondary);
   border-radius: 10px;
-  background: #ffffff;
+  background: rgba(15, 23, 42, 0.9);
   box-shadow: var(--shadow-sm);
 }
 
@@ -209,16 +210,16 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  color: #606266;
+  color: var(--text-secondary);
 }
 
 .metric-row strong {
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .datasource-message {
   margin: 0;
-  color: #909399;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -232,7 +233,7 @@ onMounted(() => {
 
 @media (max-width: 768px) {
   .dashboard {
-    padding: 10px;
+    padding: 12px 12px 24px;
   }
 
   .page-header h1 {
