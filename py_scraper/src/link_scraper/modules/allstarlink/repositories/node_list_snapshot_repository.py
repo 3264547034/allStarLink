@@ -48,7 +48,7 @@ class NodeListSnapshotRepository:
     ODS_COLUMNS = [
         "node_id", "batch_no", "callsign", "frequency", "tone",
         "location", "country", "site_name", "affiliation", "connections",
-        "latitude", "longitude",
+        "latitude", "longitude", "dt",
     ]
     ODS_TABLE = "ods_asl_node_online_list"
 
@@ -120,6 +120,7 @@ class NodeListSnapshotRepository:
                 item.affiliation, item.connections,
                 item.latitude if item.latitude is not None else 999.0,
                 item.longitude if item.longitude is not None else 999.0,
+                int(item.batch_no) if item.batch_no and item.batch_no.isdigit() else None,
             ]
             for item in items
         ]

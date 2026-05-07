@@ -389,7 +389,7 @@ class NodeTopologyOdsRepository:
         "is_nnx", "total_keyups", "total_tx_time", "access_webtransceiver",
         "access_telephoneportal", "access_functionlist", "access_reverseautopatch",
         "seqno", "timeout", "apprptuptime", "total_execd_commands", "max_uptime",
-        "current_link_count", "linked_nodes", "links", "port", "batch_no", "connection_info",
+        "current_link_count", "linked_nodes", "links", "port", "batch_no", "connection_info", "dt",
     ]
 
     def __init__(self, clickhouse_manager: "ClickHouseStorageManager") -> None:
@@ -436,6 +436,7 @@ class NodeTopologyOdsRepository:
             "port": detail.port,
             "batch_no": int(detail.batch_no) if detail.batch_no is not None else None,
             "connection_info": json.dumps(detail.connection_info, ensure_ascii=True) if detail.connection_info else None,
+            "dt": int(detail.batch_no) if detail.batch_no and detail.batch_no.isdigit() else None,
         }
 
         async with self._ods_lock:
