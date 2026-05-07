@@ -53,7 +53,7 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     repositories = NodeTopologyRepositories.build(
         graph_manager=context.graph_storage_manager,
         mysql_manager=context.relational_storage_manager,
-        clickhouse_manager=context.clickhouse_storage_manager,
+        clickhouse_manager=None,
     )
 
     fetch_service = NodeTopologyFetchService(source_components.client)
@@ -63,7 +63,6 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     snapshot_repository = NodeListSnapshotRepository(
         context.redis_client,
         context.relational_storage_manager,
-        clickhouse_manager=context.clickhouse_storage_manager,
     )
     graph_sync_service = None
     if context.settings.enable_graph_sync:

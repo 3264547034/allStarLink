@@ -26,7 +26,7 @@ class NodeListSnapshotService:
         self.repository = NodeListSnapshotRepository(
             context.redis_client,
             context.relational_storage_manager,
-            clickhouse_manager=context.clickhouse_storage_manager,
+            mysql_manager=context.relational_storage_manager,
         )
         self.geo_enricher = GeoEnricher(context.redis_client)
 

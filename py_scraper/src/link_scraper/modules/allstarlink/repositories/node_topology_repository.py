@@ -12,7 +12,6 @@ from ..models.domain import CanonicalNodeBundle
 from ..models.record import GraphConnectionRecord, GraphNodeRecord, OdsNodeDetailRecord
 
 if TYPE_CHECKING:
-    from ....database.clickhouse_manager import ClickHouseStorageManager
     from ....database.mysql_manager import RelationalStorageManager
     from ....database.neo4j_manager import GraphStorageManager
     from ..models.record import DimNodeRecord
@@ -376,29 +375,13 @@ class NodeTopologyDimNodeRepository:
         )
         await self.mysql_manager.execute_statement(sql, params)
 class NodeTopologyOdsRepository:
-    """封装 `node_topology` 任务的 ODS ClickHouse 写入语义。"""
+    """封装 `node_topology` 任务的 ODS MySQL 写入语义。"""
 
-    ODS_TABLE = "ods_asl_node_detail"
-    ODS_BATCH_SIZE = 50
-
-    # CK ods_asl_node_detail 列
-    ODS_COLUMNS = [
-        "node_id", "node_type", "callsign", "frequency", "tone", "affiliation",
-        "site_name", "is_active", "last_seen",
-        "latitude", "longitude", "app_version", "ip", "timezone_offset",
-        "is_nnx", "total_keyups", "total_tx_time", "access_webtransceiver",
-        "access_telephoneportal", "access_functionlist", "access_reverseautopatch",
-        "seqno", "timeout", "apprptuptime", "total_execd_commands", "max_uptime",
-        "current_link_count", "linked_nodes", "links", "port", "batch_no", "connection_info", "dt",
-    ]
-
-    def __init__(self, clickhouse_manager: "ClickHouseStorageManager") -> None:
-        self.clickhouse_manager = clickhouse_manager
-        self._ods_buffer: list[list] = []
-        self._ods_lock = asyncio.Lock()
+    def __init__(self, mysql_manager: "RelationalStorageManager") -> None:
+        self.mysql_manager = mysql_manager
 
     async def insert_detail(self, detail: OdsNodeDetailRecord) -> None:
-        """追加一条 ODS 明细到缓冲区，超阈值时自动批量 flush。"""
+        """写入单条 ODS 记录到 MySQL"""
         if not detail.validate():
             logger.warning("ODS record 校验失败，跳过写入: %s", detail.node_id)
             return
@@ -436,93 +419,65 @@ class NodeTopologyOdsRepository:
             "port": detail.port,
             "batch_no": int(detail.batch_no) if detail.batch_no is not None else None,
             "connection_info": json.dumps(detail.connection_info, ensure_ascii=True) if detail.connection_info else None,
-            "dt": int(detail.batch_no) if detail.batch_no and detail.batch_no.isdigit() else None,
+            "dt": int(detail.batch_no) if detail.batch_no and str(detail.batch_no).isdigit() else None,
         }
 
-        async with self._ods_lock:
-            self._ods_buffer.append(params)
-            if len(self._ods_buffer) >= self.ODS_BATCH_SIZE:
-                await self._flush_ods_buffer()
+        await self.mysql_manager.execute_statement(
+            """
+            INSERT INTO ods_asl_node_detail
+            (node_id, node_type, callsign, frequency, tone, affiliation, site_name,
+             is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
+             is_nnx, total_keyups, total_tx_time, access_webtransceiver,
+             access_telephoneportal, access_functionlist, access_reverseautopatch,
+             seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
+             current_link_count, linked_nodes, links, port, batch_no, connection_info, dt)
+            VALUES
+            (:node_id, :node_type, :callsign, :frequency, :tone, :affiliation, :site_name,
+             :is_active, :last_seen, :latitude, :longitude, :app_version, :ip, :timezone_offset,
+             :is_nnx, :total_keyups, :total_tx_time, :access_webtransceiver,
+             :access_telephoneportal, :access_functionlist, :access_reverseautopatch,
+             :seqno, :timeout, :apprptuptime, :total_execd_commands, :max_uptime,
+             :current_link_count, :linked_nodes, :links, :port, :batch_no, :connection_info, :dt)
+            ON DUPLICATE KEY UPDATE
+             node_type = VALUES(node_type),
+             callsign = VALUES(callsign),
+             frequency = VALUES(frequency),
+             tone = VALUES(tone),
+             affiliation = VALUES(affiliation),
+             site_name = VALUES(site_name),
+             is_active = VALUES(is_active),
+             last_seen = VALUES(last_seen),
+             latitude = VALUES(latitude),
+             longitude = VALUES(longitude),
+             app_version = VALUES(app_version),
+             ip = VALUES(ip),
+             timezone_offset = VALUES(timezone_offset),
+             is_nnx = VALUES(is_nnx),
+             total_keyups = VALUES(total_keyups),
+             total_tx_time = VALUES(total_tx_time),
+             access_webtransceiver = VALUES(access_webtransceiver),
+             access_telephoneportal = VALUES(access_telephoneportal),
+             access_functionlist = VALUES(access_functionlist),
+             access_reverseautopatch = VALUES(access_reverseautopatch),
+             seqno = VALUES(seqno),
+             timeout = VALUES(timeout),
+             apprptuptime = VALUES(apprptuptime),
+             total_execd_commands = VALUES(total_execd_commands),
+             max_uptime = VALUES(max_uptime),
+             current_link_count = VALUES(current_link_count),
+             linked_nodes = VALUES(linked_nodes),
+             links = VALUES(links),
+             port = VALUES(port),
+             batch_no = VALUES(batch_no),
+             connection_info = VALUES(connection_info),
+             dt = VALUES(dt)
+            """,
+            params,
+        )
 
     async def flush_ods(self) -> None:
-        """强制刷写剩余缓冲的 ODS 行。"""
-        async with self._ods_lock:
-            if self._ods_buffer:
-                count = len(self._ods_buffer)
-                await self._flush_ods_buffer()
-                logger.info("node_topology: ODS 缓冲区强制刷写完成 rows=%s", count)
-
-    async def _flush_ods_buffer(self) -> None:
-        # dict params → list-of-lists for CK insert_rows
-        rows = []
-        for params in self._ods_buffer:
-            rows.append([params.get(col) for col in self.ODS_COLUMNS])
-        await self.clickhouse_manager.insert_rows(
-            self.ODS_TABLE, rows, self.ODS_COLUMNS,
-        )
-        self._ods_buffer = []
-
-    async def load_batch_details(self, batch_no: str) -> list[OdsNodeDetailRecord]:
-        rows = await self.clickhouse_manager.query(
-            """SELECT node_id, node_type, callsign, frequency, tone, affiliation, site_name,
-                      is_active, last_seen, latitude, longitude, app_version, ip, timezone_offset,
-                      is_nnx, total_keyups, total_tx_time, access_webtransceiver,
-                      access_telephoneportal, access_functionlist, access_reverseautopatch,
-                      seqno, timeout, apprptuptime, total_execd_commands, max_uptime,
-                      current_link_count, linked_nodes, links, port, batch_no, connection_info
-               FROM ods_asl_node_detail
-               WHERE batch_no = {batch_no:Int64}""",
-            {"batch_no": int(batch_no) if batch_no.isdigit() else 0},
-        ) or []
-        return [self._row_to_detail(row) for row in rows]
-
-    @staticmethod
-    def _row_to_detail(row) -> OdsNodeDetailRecord:
-        return OdsNodeDetailRecord(
-            node_id=int(row["node_id"]),
-            node_type=str(row.get("node_type") or "allstarlink").lower(),
-            callsign=row.get("callsign"),
-            frequency=row.get("frequency"),
-            tone=row.get("tone"),
-            affiliation=row.get("affiliation"),
-            site_name=row.get("site_name"),
-            is_active=bool(row.get("is_active")) if row.get("is_active") is not None else None,
-            last_seen=row.get("last_seen"),
-            latitude=row.get("latitude"),
-            longitude=row.get("longitude"),
-            app_version=row.get("app_version"),
-            ip=row.get("ip"),
-            timezone_offset=row.get("timezone_offset"),
-            is_nnx=bool(row.get("is_nnx")) if row.get("is_nnx") is not None else None,
-            total_keyups=row.get("total_keyups"),
-            total_tx_time=row.get("total_tx_time"),
-            access_webtransceiver=bool(row.get("access_webtransceiver")) if row.get("access_webtransceiver") is not None else None,
-            access_telephoneportal=bool(row.get("access_telephoneportal")) if row.get("access_telephoneportal") is not None else None,
-            access_functionlist=bool(row.get("access_functionlist")) if row.get("access_functionlist") is not None else None,
-            access_reverseautopatch=bool(row.get("access_reverseautopatch")) if row.get("access_reverseautopatch") is not None else None,
-            seqno=row.get("seqno"),
-            timeout=row.get("timeout"),
-            apprptuptime=row.get("apprptuptime"),
-            total_execd_commands=row.get("total_execd_commands"),
-            max_uptime=row.get("max_uptime"),
-            current_link_count=row.get("current_link_count"),
-            linked_nodes=NodeTopologyOdsRepository._load_json(row.get("linked_nodes"), []),
-            links=NodeTopologyOdsRepository._load_json(row.get("links"), None),
-            port=row.get("port"),
-            batch_no=str(row.get("batch_no") or ""),
-            connection_info=NodeTopologyOdsRepository._load_json(row.get("connection_info"), None),
-        )
-
-    @staticmethod
-    def _load_json(value, default):
-        if value in (None, ""):
-            return default
-        if isinstance(value, (dict, list)):
-            return value
-        try:
-            return json.loads(value)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            return default
+        """MySQL 模式下无需缓冲区，此方法保留为空实现以保持接口兼容"""
+        pass
 
 @dataclass
 class NodeTopologyRepositories:
@@ -579,7 +534,8 @@ class NodeTopologyRepositories:
         await self.ods.insert_detail(OdsMapper.map_bundle(bundle))
 
     async def flush_ods(self) -> None:
-        await self.ods.flush_ods()
+        # MySQL 模式下不需要 flush，保留接口兼容性
+        pass
 
     async def delete_offline_node(self, node_id: str, batch_no: str | None) -> bool:
         return await self.graph.delete_node_by_unique_id(f"{node_id}_{batch_no}")
