@@ -9,12 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
     "@deck.gl/layers": "^9.0.34",
     "@deck.gl/mapbox": "^9.0.34",
-    "@amap/amap-jsapi-loader": "^1.0.1",
     "axios": "^1.6.5",
     "echarts": "^5.4.3",
     "element-plus": "^2.5.0",
+    "grid-layout-plus": "^1.1.1",
     "leaflet": "^1.9.4",
     "lodash-es": "^4.17.23",
     "maplibre-gl": "^4.7.1",

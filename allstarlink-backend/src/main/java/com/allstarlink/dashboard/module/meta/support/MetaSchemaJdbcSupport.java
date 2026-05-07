@@ -56,22 +56,48 @@ public class MetaSchemaJdbcSupport {
                 .append(":")
                 .append(config.getPort())
                 .append("/")
-                .append(StringUtils.hasText(config.getDatabaseName()) ? config.getDatabaseName() : schemaName)
+                .append(resolveDatabaseName(schemaName, config))
                 .append("?useSSL=false")
                 .append("&allowPublicKeyRetrieval=true")
                 .append("&serverTimezone=UTC")
                 .append("&characterEncoding=utf8");
 
         // 2. 再追加元数据源声明的扩展连接参数，兼容未来更细粒度的连接配置。
-        if (config.getParams() != null) {
-            for (Map.Entry<String, Object> entry : config.getParams().entrySet()) {
-                builder.append("&")
-                        .append(entry.getKey())
-                        .append("=")
-                        .append(entry.getValue());
-            }
-        }
+        appendJdbcParams(builder, config.getParams(), "&");
         return builder.toString();
+    }
+
+    /**
+     * 构建 ClickHouse JDBC 连接地址。
+     *
+     * @param schemaName 目标库名
+     * @param config 连接配置
+     * @return JDBC 地址
+     */
+    public String buildClickHouseJdbcUrl(String schemaName, MetaSchemaConfigDto config) {
+        // 1. 先拼接 ClickHouse 基础连接地址，并统一落到目标 database 维度。
+        StringBuilder builder = new StringBuilder("jdbc:clickhouse://")
+                .append(config.getHost())
+                .append(":")
+                .append(config.getPort())
+                .append("/")
+                .append(resolveDatabaseName(schemaName, config))
+                .append("?socket_timeout=30000&compress=0");
+
+        // 2. 再追加可选扩展参数，兼容压缩、时区和 HTTP 参数等后续扩展场景。
+        appendJdbcParams(builder, config.getParams(), "&");
+        return builder.toString();
+    }
+
+    /**
+     * 解析最终使用的数据库名。
+     *
+     * @param schemaName 元数据源名称
+     * @param config 连接配置
+     * @return 最终数据库名
+     */
+    public String resolveDatabaseName(String schemaName, MetaSchemaConfigDto config) {
+        return StringUtils.hasText(config.getDatabaseName()) ? config.getDatabaseName() : schemaName;
     }
 
     private void validateConfig(MetaSchemaConfigDto config) {
@@ -82,6 +108,21 @@ public class MetaSchemaJdbcSupport {
                 || !StringUtils.hasText(config.getUsername())
                 || !StringUtils.hasText(config.getPassword())) {
             throw new BusinessException(JdbcQueryErrorCode.INVALID_DATA_SOURCE_CONFIG, "数据源连接配置不完整");
+        }
+    }
+
+    private void appendJdbcParams(StringBuilder builder,
+                                  Map<String, Object> params,
+                                  String prefix) {
+        if (params == null || params.isEmpty()) {
+            return;
+        }
+
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            builder.append(prefix)
+                    .append(entry.getKey())
+                    .append("=")
+                    .append(entry.getValue());
         }
     }
 }

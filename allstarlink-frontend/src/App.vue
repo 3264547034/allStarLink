@@ -12,8 +12,8 @@
       <nav class="top-nav">
         <router-link to="/" active-class="active" exact-active-class="active">首页</router-link>
         <router-link to="/nodes" active-class="active">节点查询</router-link>
-        <router-link to="/stats" active-class="active">统计概览</router-link>
         <router-link to="/metrics/definitions" active-class="active">指标概览</router-link>
+        <router-link to="/data-dashboard" active-class="active">数据看板</router-link>
         <router-link to="/meta/schemas" active-class="active">元数据管理</router-link>
         <router-link to="/about" active-class="active">关于</router-link>
       </nav>
@@ -41,7 +41,7 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
   min-height: 100vh;
   background:
     radial-gradient(circle at top left, rgba(37, 99, 235, 0.08), transparent 28%),
-    linear-gradient(180deg, #f8fafc 0%, #ffffff 18%, #f8fafc 100%);
+    linear-gradient(180deg, #000000 0%, #000000 100%);
 }
 
 .app-header {
@@ -53,8 +53,8 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
   justify-content: space-between;
   gap: 24px;
   padding: 14px 24px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(255, 255, 255, 0.88);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(18px);
 }
 
@@ -72,8 +72,8 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
   width: 42px;
   height: 42px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, #1e293b 0%, #2563eb 100%);
+  color: #eff6ff;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -116,8 +116,8 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
 }
 
 .top-nav a.active {
-  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
-  color: #1d4ed8;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.28) 0%, rgba(96, 165, 250, 0.32) 100%);
+  color: #bfdbfe;
   font-weight: 600;
 }
 
@@ -126,12 +126,15 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
 }
 
 .content-shell {
+  width: 100%;
   max-width: 1400px;
   margin: 0 auto;
 }
 
 .content-shell.is-fluid {
+  width: 100%;
   max-width: none;
+  margin: 0;
 }
 
 @media (max-width: 900px) {

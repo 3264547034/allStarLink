@@ -1,6 +1,6 @@
 <template>
-  <section class="result-panel tech-card">
-    <div class="panel-head">
+  <section class="result-panel tech-card" :class="{ compact }">
+    <div v-if="!hideHeader" class="panel-head">
       <div>
         <p class="panel-eyebrow">Result Canvas</p>
         <h3>结果画布</h3>
@@ -12,16 +12,16 @@
     </div>
 
     <div v-if="loading" class="result-loading">
-      <el-skeleton :rows="8" animated />
+      <el-skeleton :rows="compact ? 5 : 8" animated />
     </div>
 
     <div v-else-if="!resultBundle?.result" class="result-empty">
-      <el-empty description="选择指标并点击查询，右侧会在这里展示结果。" />
+      <el-empty :description="compact ? '暂无结果' : '选择指标并执行查询后，结果会展示在这里。'" />
     </div>
 
     <template v-else>
-      <div v-if="analysisState.displayType === 'table'" class="table-mode">
-        <div class="table-toolbar">
+      <div v-if="resolvedDisplayType === 'table'" class="table-mode">
+        <div v-if="!hideTableToolbar" class="table-toolbar">
           <span>点击表格中的维度值可以继续下钻</span>
           <span v-if="tableConfigError" class="config-warning">{{ tableConfigError }}</span>
         </div>
@@ -51,7 +51,7 @@
         </el-table>
       </div>
 
-      <div v-else-if="analysisState.displayType === 'metric'" class="metric-card-mode">
+      <div v-else-if="resolvedDisplayType === 'metric'" class="metric-card-mode">
         <button
           v-for="item in metricCards"
           :key="item.title"
@@ -62,15 +62,15 @@
         >
           <span>{{ item.title }}</span>
           <strong>{{ item.value }}</strong>
-          <small>{{ item.caption }}</small>
+          <small v-if="!compact">{{ item.caption }}</small>
         </button>
       </div>
 
-      <div v-else class="line-mode">
-        <div v-if="lineOption" class="line-chart-shell">
-          <v-chart class="line-chart" :option="lineOption" autoresize @click="handleChartClick" />
+      <div v-else class="chart-mode">
+        <div v-if="chartOption" class="chart-shell">
+          <v-chart class="chart-canvas" :option="chartOption" autoresize @click="handleChartClick" />
         </div>
-        <el-empty v-else description="当前结果缺少维度字段，无法渲染折线图。" />
+        <el-empty v-else :description="compact ? '无法渲染图表' : '当前图表缺少维度字段，无法完成渲染。'" />
       </div>
     </template>
   </section>
@@ -81,10 +81,11 @@ import { computed } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { LineChart } from 'echarts/charts'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { parseSourceConfig } from '@/utils/metricSourceConfig'
 
-use([CanvasRenderer, LineChart, GridComponent, LegendComponent, TooltipComponent])
+use([CanvasRenderer, LineChart, BarChart, PieChart, GridComponent, LegendComponent, TooltipComponent])
 
 const props = defineProps({
   metric: {
@@ -102,10 +103,24 @@ const props = defineProps({
   loading: {
     type: Boolean,
     default: false
+  },
+  hideHeader: {
+    type: Boolean,
+    default: false
+  },
+  hideTableToolbar: {
+    type: Boolean,
+    default: false
+  },
+  compact: {
+    type: Boolean,
+    default: false
   }
 })
 
 const emit = defineEmits(['drill'])
+
+const chartPalette = ['#2563eb', '#0ea5e9', '#7c3aed', '#16a34a', '#ea580c', '#dc2626']
 
 const safeJsonParse = (value, fallbackValue) => {
   try {
@@ -117,22 +132,41 @@ const safeJsonParse = (value, fallbackValue) => {
 
 const resultSourceTag = computed(() => props.resultBundle?.source === 'backend' ? 'success' : 'info')
 const resultSourceText = computed(() => props.resultBundle?.source === 'backend' ? '后端数据' : '本地预览')
+const resolvedSourceConfig = computed(() => parseSourceConfig(props.analysisState?.sourceConfig || null))
+const resolvedDisplayType = computed(() => {
+  if (resolvedSourceConfig.value.renderType === 'metric') {
+    return 'metric'
+  }
+  if (['line', 'bar', 'pie'].includes(resolvedSourceConfig.value.renderType)) {
+    return 'chart'
+  }
+  if (resolvedSourceConfig.value.renderType === 'pivot') {
+    return 'table'
+  }
+  return props.analysisState?.displayType || 'table'
+})
+const chartType = computed(() => {
+  if (['line', 'bar', 'pie'].includes(resolvedSourceConfig.value.renderType)) {
+    return resolvedSourceConfig.value.renderType
+  }
+  if (resolvedSourceConfig.value.renderType === 'metric') {
+    return 'line'
+  }
+  return props.analysisState?.chartType || props.analysisState?.displayType || 'line'
+})
 
 const parsedSourceConfig = computed(() => {
-  if (props.analysisState.displayType !== 'table') {
+  if (resolvedDisplayType.value !== 'table') {
     return null
   }
   return safeJsonParse(props.analysisState.sourceConfig, null)
 })
 
 const tableConfigError = computed(() => {
-  if (props.analysisState.displayType !== 'table') {
+  if (resolvedDisplayType.value !== 'table' || !props.analysisState.sourceConfig) {
     return ''
   }
-  if (!props.analysisState.sourceConfig) {
-    return ''
-  }
-  return parsedSourceConfig.value ? '' : 'source_config 解析失败，已自动回退到结果字段'
+  return parsedSourceConfig.value ? '' : 'source_config 解析失败，已回退为结果字段'
 })
 
 const inferColumnsFromResult = () => {
@@ -182,9 +216,7 @@ const dimensionFieldMeta = computed(() => {
   return Object.keys(rows[0]).filter((key) => key !== 'metric_value')
 })
 
-const isDrillableColumn = (field) => {
-  return props.metric?.type !== 'SQL_METRICS' && dimensionFieldMeta.value.includes(field)
-}
+const isDrillableColumn = (field) => props.metric?.type !== 'SQL_METRICS' && dimensionFieldMeta.value.includes(field)
 
 const formatCellValue = (value, formatter) => {
   if (formatter === 'number' && value != null && value !== '') {
@@ -243,7 +275,15 @@ const metricCards = computed(() => {
   })
 })
 
-const lineOption = computed(() => {
+const buildSeriesData = (rows, categoryField, seriesField, currentSeriesName) => {
+  const categories = [...new Set(rows.map((row) => row[categoryField]))]
+  return categories.map((category) => {
+    const matchedRow = rows.find((row) => row[categoryField] === category && row[seriesField] === currentSeriesName)
+    return matchedRow ? matchedRow.metric_value : null
+  })
+}
+
+const chartOption = computed(() => {
   const rows = props.resultBundle?.result?.rows || []
   if (!rows.length || dimensionFieldMeta.value.length === 0) {
     return null
@@ -251,15 +291,51 @@ const lineOption = computed(() => {
 
   const categoryField = dimensionFieldMeta.value[0]
   const seriesField = dimensionFieldMeta.value[1]
+  const axisLabelConfig = {
+    color: '#475569',
+    interval: 0,
+    rotate: 30,
+    hideOverlap: false
+  }
 
+  if (chartType.value === 'pie') {
+    const pieData = seriesField
+      ? rows.map((row) => ({
+          name: `${row[categoryField]} / ${row[seriesField]}`,
+          value: row.metric_value
+        }))
+      : rows.map((row) => ({
+          name: row[categoryField],
+          value: row.metric_value
+        }))
+
+    return {
+      tooltip: { trigger: 'item' },
+      legend: { top: 0 },
+      series: [
+        {
+          name: props.metric?.nameZh || '指标值',
+          type: 'pie',
+          radius: ['38%', '70%'],
+          center: ['50%', '58%'],
+          data: pieData,
+          label: {
+            color: '#475569'
+          }
+        }
+      ]
+    }
+  }
+
+  const echartsType = chartType.value === 'bar' ? 'bar' : 'line'
   if (!seriesField) {
     return {
       tooltip: { trigger: 'axis' },
-      grid: { left: 24, right: 24, top: 36, bottom: 24, containLabel: true },
+      grid: { left: 24, right: 24, top: props.compact ? 18 : 36, bottom: 24, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((row) => row[categoryField]),
-        axisLabel: { color: '#475569' }
+        axisLabel: axisLabelConfig
       },
       yAxis: {
         type: 'value',
@@ -268,12 +344,13 @@ const lineOption = computed(() => {
       series: [
         {
           name: props.metric?.nameZh || '指标值',
-          type: 'line',
-          smooth: true,
-          symbolSize: 8,
+          type: echartsType,
+          smooth: echartsType === 'line',
+          symbolSize: echartsType === 'line' ? 8 : undefined,
           data: rows.map((row) => row.metric_value),
-          lineStyle: { color: '#2563eb', width: 3 },
-          areaStyle: { color: 'rgba(37, 99, 235, 0.12)' }
+          lineStyle: echartsType === 'line' ? { color: chartPalette[0], width: 3 } : undefined,
+          areaStyle: echartsType === 'line' ? { color: 'rgba(37, 99, 235, 0.12)' } : undefined,
+          itemStyle: echartsType === 'bar' ? { color: chartPalette[0] } : undefined
         }
       ]
     }
@@ -281,14 +358,15 @@ const lineOption = computed(() => {
 
   const categories = [...new Set(rows.map((row) => row[categoryField]))]
   const seriesNames = [...new Set(rows.map((row) => row[seriesField]))]
+
   return {
     tooltip: { trigger: 'axis' },
-    legend: { top: 0 },
-    grid: { left: 24, right: 24, top: 48, bottom: 24, containLabel: true },
+    legend: { top: props.compact ? 0 : 0 },
+    grid: { left: 24, right: 24, top: props.compact ? 30 : 48, bottom: 24, containLabel: true },
     xAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { color: '#475569' }
+      axisLabel: axisLabelConfig
     },
     yAxis: {
       type: 'value',
@@ -296,17 +374,16 @@ const lineOption = computed(() => {
     },
     series: seriesNames.map((seriesName, index) => ({
       name: seriesName,
-      type: 'line',
-      smooth: true,
-      symbolSize: 8,
-      data: categories.map((category) => {
-        const matchedRow = rows.find((row) => row[categoryField] === category && row[seriesField] === seriesName)
-        return matchedRow ? matchedRow.metric_value : null
-      }),
-      lineStyle: {
-        width: 3,
-        color: index % 2 === 0 ? '#2563eb' : '#0ea5e9'
-      }
+      type: echartsType,
+      smooth: echartsType === 'line',
+      symbolSize: echartsType === 'line' ? 8 : undefined,
+      data: buildSeriesData(rows, categoryField, seriesField, seriesName),
+      lineStyle: echartsType === 'line'
+        ? { width: 3, color: chartPalette[index % chartPalette.length] }
+        : undefined,
+      itemStyle: echartsType === 'bar'
+        ? { color: chartPalette[index % chartPalette.length] }
+        : undefined
     }))
   }
 })
@@ -358,6 +435,12 @@ const handleChartClick = (params) => {
   min-height: 480px;
 }
 
+.result-panel.compact {
+  gap: 12px;
+  padding: 0;
+  min-height: 0;
+}
+
 .panel-head {
   display: flex;
   justify-content: space-between;
@@ -397,9 +480,15 @@ const handleChartClick = (params) => {
   align-items: center;
 }
 
+.result-panel.compact .result-empty,
+.result-panel.compact .result-loading {
+  min-height: 220px;
+}
+
 .table-mode {
   display: grid;
   gap: 14px;
+  min-height: 0;
 }
 
 .table-toolbar {
@@ -456,13 +545,23 @@ const handleChartClick = (params) => {
   color: var(--text-disabled);
 }
 
-.line-mode,
-.line-chart-shell {
+.chart-mode,
+.chart-shell {
   min-height: 360px;
 }
 
-.line-chart {
+.result-panel.compact .chart-mode,
+.result-panel.compact .chart-shell {
+  min-height: 100%;
+}
+
+.chart-canvas {
   height: 360px;
+}
+
+.result-panel.compact .chart-canvas {
+  height: 100%;
+  min-height: 260px;
 }
 
 @media (max-width: 768px) {

@@ -332,6 +332,7 @@ class NodeTopologyDimNodeRepository:
             "affiliation_type": node.affiliation_type if node.affiliation_type else None,
             "country": node.country if node.country else None,
             "continent": node.continent if node.continent else None,
+            "city": node.city if node.city else None,
             "is_active": 1 if node.active else 0,
             "last_seen": node.last_seen,
             "node_rank": node.node_rank if node.node_rank else None,
@@ -362,7 +363,6 @@ class NodeTopologyDimNodeRepository:
             "totalexecdcommands": node.totalexecdcommands if node.totalexecdcommands is not None else 0,
             "max_uptime": 0,
             "current_link_count": node.current_link_count if update_current_link_count else 0,
-            "city": None,
         }
 
         cols = ", ".join(self.DIM_COLUMNS)
@@ -488,12 +488,12 @@ class NodeTopologyRepositories:
     ods: NodeTopologyOdsRepository
 
     @classmethod
-    def build(cls, graph_manager, mysql_manager, clickhouse_manager) -> "NodeTopologyRepositories":
+    def build(cls, graph_manager, mysql_manager) -> "NodeTopologyRepositories":
         """工厂方法：统一构建三个子 repository。"""
         return cls(
             graph=NodeTopologyGraphRepository(graph_manager),
             dim_node=NodeTopologyDimNodeRepository(mysql_manager),
-            ods=NodeTopologyOdsRepository(clickhouse_manager),
+            ods=NodeTopologyOdsRepository(mysql_manager),
         )
 
     async def upsert_primary_graph_node(self, bundle: CanonicalNodeBundle) -> None:

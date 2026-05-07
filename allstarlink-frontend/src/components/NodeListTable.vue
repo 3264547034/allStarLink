@@ -477,7 +477,7 @@ onMounted(() => {
 
 .header-tip {
   margin: 0;
-  color: #909399;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -488,9 +488,36 @@ onMounted(() => {
 .query-form {
   margin-bottom: 20px;
   padding: 16px;
-  background: #ffffff;
+  background: rgba(15, 23, 42, 0.88);
   border: 1px solid var(--border-secondary);
   border-radius: 8px;
+}
+
+.node-list-container :deep(.el-dialog) {
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+}
+
+.node-list-container :deep(.el-dialog__title),
+.node-list-container :deep(.el-dialog__body),
+.node-list-container :deep(.el-descriptions__label),
+.node-list-container :deep(.el-descriptions__content) {
+  color: var(--text-primary) !important;
+}
+
+.node-list-container :deep(.el-descriptions) {
+  --el-descriptions-table-border: rgba(148, 163, 184, 0.24);
+}
+
+.node-list-container :deep(.el-descriptions__label.el-descriptions__cell) {
+  background: rgba(30, 41, 59, 0.92) !important;
+  color: #cbd5e1 !important;
+  font-weight: 600;
+}
+
+.node-list-container :deep(.el-descriptions__content.el-descriptions__cell) {
+  background: rgba(15, 23, 42, 0.96) !important;
+  color: #f8fafc !important;
 }
 
 .node-table {

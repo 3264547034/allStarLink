@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ....app.context import AppContext
 from ....sources import SourceComponents, build_source_components
+from ....utils import GeoEnricher
 from ..repositories.node_topology_repository import (
     NodeTopologyGraphRepository,
     NodeTopologyRepositories,
@@ -53,11 +54,14 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
     repositories = NodeTopologyRepositories.build(
         graph_manager=context.graph_storage_manager,
         mysql_manager=context.relational_storage_manager,
-        clickhouse_manager=None,
     )
 
+    # 1. 创建地理增强器
+    geo_enricher = GeoEnricher(context.redis_client)
+
     fetch_service = NodeTopologyFetchService(source_components.client)
-    parse_service = NodeTopologyParseService(source_components.mapper)
+    # 2. 注入地理增强器到解析服务
+    parse_service = NodeTopologyParseService(source_components.mapper, geo_enricher)
     sync_service = NodeTopologySyncService(repositories)
     ods_service = NodeTopologyOdsService(repositories)
     snapshot_repository = NodeListSnapshotRepository(

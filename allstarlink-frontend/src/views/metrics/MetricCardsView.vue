@@ -229,15 +229,15 @@ const handleEditSubmit = async (formValue) => {
 
 const handleDelete = async (row) => {
   try {
-    await ElMessageBox.confirm(`确认删除指标卡“${row.nameZh || row.name}”吗？`, '删除确认', {
+    await ElMessageBox.confirm(`确认删除指标卡"${row.nameZh || row.name}"吗？`, '删除确认', {
       type: 'warning'
     })
     await deleteMetricCard(row.id)
     ElMessage.success('指标卡已删除')
     fetchList()
   } catch (error) {
-    if (error !== 'cancel') {
-      throw error
+    if (error && error !== 'cancel') {
+      ElMessage.error(typeof error === 'string' ? error : (error.message || '删除失败'))
     }
   }
 }
@@ -250,7 +250,7 @@ const handleDelete = async (row) => {
 .page-eyebrow { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary-color); }
 .page-header h2 { margin: 0 0 6px; font-size: 30px; }
 .page-header span { color: var(--text-secondary); }
-.panel-shell { display: grid; gap: 18px; min-width: 0; padding: 22px; background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 24px; box-shadow: var(--shadow-md); }
+.panel-shell { display: grid; gap: 18px; min-width: 0; padding: 22px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 24px; box-shadow: var(--shadow-md); backdrop-filter: blur(14px); }
 .toolbar-grid { display: grid; grid-template-columns: 1.05fr 0.8fr 0.7fr auto; gap: 12px; min-width: 0; }
 .toolbar-actions { display: flex; gap: 12px; }
 .cards-table { min-width: 0; }

@@ -13,6 +13,7 @@
           <el-input v-model="filters.keyword" placeholder="搜索名称或中文名" clearable />
           <el-select v-model="filters.engine" clearable placeholder="引擎类型">
             <el-option label="MYSQL" value="MYSQL" />
+            <el-option label="CLICKHOUSE" value="CLICKHOUSE" />
           </el-select>
           <el-select v-model="filters.status" clearable placeholder="状态">
             <el-option label="启用" :value="1" />
@@ -87,6 +88,7 @@
           <el-form-item label="引擎类型">
             <el-select v-model="editor.form.engine" class="full-width">
               <el-option label="MYSQL" value="MYSQL" />
+              <el-option label="CLICKHOUSE" value="CLICKHOUSE" />
             </el-select>
           </el-form-item>
           <el-form-item label="状态">

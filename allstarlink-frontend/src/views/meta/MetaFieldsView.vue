@@ -113,7 +113,7 @@ const fetchSchemas = async () => {
 
 const fetchTables = async (schemaId) => {
   if (!schemaId) { tableOptions.value = []; return }
-  const response = await listMetaTables({ schemaId, status: 1, isDeleted: 0, pageNo: 1, pageSize: 500 })
+  const response = await listMetaTables({ schemaId, isDeleted: 0, pageNo: 1, pageSize: 500 })
   tableOptions.value = response.records || []
 }
 

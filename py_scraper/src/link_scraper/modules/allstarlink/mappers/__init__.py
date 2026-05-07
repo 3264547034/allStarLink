@@ -71,6 +71,7 @@ class DimNodeMapper:
             affiliation_type=node.affiliation_type,
             country=node.country,
             continent=node.continent,
+            city=node.city,
             active=node.active,
             last_seen=node.last_seen,
             node_rank=node.node_rank,

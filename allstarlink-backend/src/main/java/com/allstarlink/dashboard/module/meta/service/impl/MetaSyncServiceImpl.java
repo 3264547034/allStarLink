@@ -9,15 +9,15 @@ import com.allstarlink.dashboard.module.meta.enums.DelFlagEnum;
 import com.allstarlink.dashboard.module.meta.enums.EngineType;
 import com.allstarlink.dashboard.module.meta.enums.MetaStatusEnum;
 import com.allstarlink.dashboard.module.meta.enums.MetaSyncStatusEnum;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlFieldMetaDto;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlSchemaSnapshotDto;
-import com.allstarlink.dashboard.module.meta.model.dto.MysqlTableMetaDto;
+import com.allstarlink.dashboard.module.meta.model.dto.FieldMetaDto;
+import com.allstarlink.dashboard.module.meta.model.dto.SchemaMetaSnapshotDto;
+import com.allstarlink.dashboard.module.meta.model.dto.TableMetaDto;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaFieldDO;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaSchemaDO;
 import com.allstarlink.dashboard.module.meta.model.entity.MetaTableDO;
 import com.allstarlink.dashboard.module.meta.model.response.MetaSyncResponse;
 import com.allstarlink.dashboard.module.meta.service.MetaSyncService;
-import com.allstarlink.dashboard.module.meta.support.MysqlMetaCollector;
+import com.allstarlink.dashboard.module.meta.support.MetaCollectorFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -42,7 +43,7 @@ public class MetaSyncServiceImpl implements MetaSyncService {
 
     private final MetaFieldMapper metaFieldMapper;
 
-    private final MysqlMetaCollector mysqlMetaCollector;
+    private final MetaCollectorFactory metaCollectorFactory;
 
     @Override
     public MetaSyncResponse syncSchema(Long schemaId) {
@@ -51,16 +52,14 @@ public class MetaSyncServiceImpl implements MetaSyncService {
         if (schema == null) {
             throw new BusinessException(BaseErrorCode.NOT_FOUND, "Meta schema not found: id=" + schemaId);
         }
-        if (!EngineType.MYSQL.name().equalsIgnoreCase(schema.getEngine())) {
-            throw new BusinessException(BaseErrorCode.CLIENT_ERROR, "Unsupported meta schema engine: " + schema.getEngine());
-        }
+        EngineType engineType = parseEngineType(schema.getEngine());
 
         // 2. 先写入运行中状态，再执行全量同步。
         metaSchemaMapper.updateSyncStatus(schemaId, MetaSyncStatusEnum.RUNNING.name(), null);
         LocalDateTime syncTime = LocalDateTime.now();
 
         try {
-            MysqlSchemaSnapshotDto snapshot = mysqlMetaCollector.collect(schema);
+            SchemaMetaSnapshotDto snapshot = metaCollectorFactory.getCollector(engineType).collect(schema);
             MetaSyncResponse response = buildBaseResponse(schema, syncTime);
 
             syncTables(schemaId, snapshot, syncTime, response);
@@ -92,14 +91,14 @@ public class MetaSyncServiceImpl implements MetaSyncService {
      * @param response 同步结果
      */
     private void syncTables(Long schemaId,
-                            MysqlSchemaSnapshotDto snapshot,
+                            SchemaMetaSnapshotDto snapshot,
                             LocalDateTime syncTime,
                             MetaSyncResponse response) {
         // 1. 先加载当前元数据源下已存在的表结构，便于后续做全量覆盖比对。
         Map<String, MetaTableDO> existingTableMap = buildTableMap(metaTableMapper.selectBySchemaId(schemaId));
 
         // 2. 逐表处理当前数据库中的真实结构，不存在则新增，存在则更新并恢复删除标记。
-        for (MysqlTableMetaDto tableMeta : snapshot.getTables()) {
+        for (TableMetaDto tableMeta : snapshot.getTables()) {
             MetaTableDO table = existingTableMap.remove(tableMeta.getTableName());
             if (table == null) {
                 table = new MetaTableDO();
@@ -142,15 +141,15 @@ public class MetaSyncServiceImpl implements MetaSyncService {
      * @param response 同步结果
      */
     private void syncFields(MetaTableDO table,
-                            List<MysqlFieldMetaDto> fieldMetas,
+                            List<FieldMetaDto> fieldMetas,
                             LocalDateTime syncTime,
                             MetaSyncResponse response) {
         // 1. 先加载当前表下已存在的字段结构，便于按字段名做全量覆盖同步。
         Map<String, MetaFieldDO> existingFieldMap = buildFieldMap(metaFieldMapper.selectByTableId(table.getId()));
-        List<MysqlFieldMetaDto> currentFields = fieldMetas == null ? Collections.<MysqlFieldMetaDto>emptyList() : fieldMetas;
+        List<FieldMetaDto> currentFields = fieldMetas == null ? Collections.<FieldMetaDto>emptyList() : fieldMetas;
 
         // 2. 逐字段处理真实结构，不存在则新增，存在则更新并恢复删除标记。
-        for (MysqlFieldMetaDto fieldMeta : currentFields) {
+        for (FieldMetaDto fieldMeta : currentFields) {
             MetaFieldDO field = existingFieldMap.remove(fieldMeta.getColumnName());
             if (field == null) {
                 field = new MetaFieldDO();
@@ -276,5 +275,19 @@ public class MetaSyncServiceImpl implements MetaSyncService {
         Throwable cause = exception.getCause();
         String message = cause != null && cause.getMessage() != null ? cause.getMessage() : exception.getMessage();
         return message == null ? exception.getClass().getSimpleName() : message;
+    }
+
+    private EngineType parseEngineType(String engine) {
+        // 1. 引擎配置不能为空，否则无法路由到对应的元数据采集策略。
+        if (engine == null) {
+            throw new BusinessException(BaseErrorCode.CLIENT_ERROR, "Unsupported meta schema engine: null");
+        }
+
+        // 2. 统一按大写枚举值解析，非法值走受控业务异常出口。
+        try {
+            return EngineType.valueOf(engine.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(BaseErrorCode.CLIENT_ERROR, "Unsupported meta schema engine: " + engine);
+        }
     }
 }

@@ -34,6 +34,7 @@ class CanonicalNode:
     affiliation_type: Optional[str] = None
     country: Optional[str] = None
     continent: Optional[str] = None
+    city: Optional[str] = None
     mobility_type: Optional[str] = None
     first_seen_at: Optional[datetime] = None
     is_mobile: Optional[bool] = None

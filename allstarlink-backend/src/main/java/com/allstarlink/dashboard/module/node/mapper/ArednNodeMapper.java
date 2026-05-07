@@ -19,7 +19,7 @@ public interface ArednNodeMapper {
     @Select({
             "<script>",
             "select count(1)",
-            "from dim_aredn_nodes_detail",
+            "from dim_aredn_node_detail",
             "<where>",
             "<if test=\"request.online != null\">",
             " and online = #{request.online}",
@@ -70,7 +70,7 @@ public interface ArednNodeMapper {
             " rf_status as rfStatus,",
             " active_tunnel_count as activeTunnelCount,",
             " update_time as updateTime",
-            "from dim_aredn_nodes_detail",
+            "from dim_aredn_node_detail",
             "<where>",
             "<if test=\"request.online != null\">",
             " and online = #{request.online}",
@@ -149,7 +149,7 @@ public interface ArednNodeMapper {
             " batch_no as batchNo,",
             " create_time as createTime,",
             " update_time as updateTime",
-            "from dim_aredn_nodes_detail",
+            "from dim_aredn_node_detail",
             "where name = #{name}",
             "limit 1"
     })

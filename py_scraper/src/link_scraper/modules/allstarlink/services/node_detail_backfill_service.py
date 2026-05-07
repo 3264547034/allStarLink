@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from ....app.context import AppContext
 from ....task_queue import RedisFifoQueue
 from ....sources import build_source_components
+from ....utils import GeoEnricher
 from ..repositories.node_detail_backfill_repository import (
     NodeDetailBackfillRepository,
     NodeDetailBackfillSummary,
@@ -41,6 +42,8 @@ class NodeDetailBackfillService:
         )
         self.queue = RedisFifoQueue(context.redis_client, self.QUEUE_NAME)
         self._round_state: NodeDetailBackfillRoundState | None = None
+
+        self.geo_enricher = GeoEnricher(context.redis_client)
 
     async def run(self) -> None:
         """常驻运行节点详情补全任务。"""
@@ -149,6 +152,10 @@ class NodeDetailBackfillService:
             if not bundle:
                 raise ValueError("node detail payload parse failed")
 
+
+            if bundle.primary_node:
+                await self._enrich_node(bundle.primary_node)
+
             await self.repository.update_primary_node(bundle)
             if self._round_state is not None:
                 self._round_state.success_count += 1
@@ -211,4 +218,31 @@ class NodeDetailBackfillService:
 
         wait_seconds = int((next_start_at - datetime.now()).total_seconds())
         return max(wait_seconds, 0)
+
+    async def _enrich_node(self, node) -> None:
+        """对单个节点进行地理增强。"""
+        if not node.lat or not node.lon:
+            return
+
+        candidates = [{"latitude": node.lat, "longitude": node.lon}]
+        try:
+            enriched = await self.geo_enricher.enrich_nodes(candidates)
+            if enriched:
+                geo = enriched[0]
+                node.country = geo.get("geo_country_code", "") or node.country
+                node.continent = geo.get("continent", "") or node.continent
+                node.city = geo.get("city", "") or node.city
+                logger.debug(
+                    "node_detail_backfill: 节点地理增强完成 node_id=%s country=%s continent=%s city=%s",
+                    node.node_id,
+                    node.country,
+                    node.continent,
+                    node.city,
+                )
+        except Exception as exc:
+            logger.warning(
+                "node_detail_backfill: 节点地理增强失败 node_id=%s error=%s",
+                node.node_id,
+                exc,
+            )
 

@@ -1,4 +1,4 @@
-"""BrandMeister repository — ODS → ClickHouse, DIM → MySQL. """
+"""BrandMeister repository — ODS → MySQL, DIM → MySQL. """
 
 from __future__ import annotations
 
@@ -16,15 +16,15 @@ from ..models.domain import (
 )
 
 if TYPE_CHECKING:
-    from ....database.clickhouse_manager import ClickHouseStorageManager
+    from ....database.mysql_manager import RelationalStorageManager
 
 
 class BrandMeisterMySQLRepository:
-    """负责 BrandMeister 持久化：ODS 写入 ClickHouse，DIM 写入 MySQL。"""
+    """负责 BrandMeister 持久化：ODS → MySQL，DIM → MySQL。"""
 
     BATCH_SIZE = 500
 
-    # ── CK ODS 表列定义 ─────────────────────────────────────────────
+    # ── MySQL ODS 表列定义 ─────────────────────────────────────────────
     ODS_COL_COUNT = ["batch_no", "snapshot_time", "device_type", "count"]
     ODS_COL_MASTER = [
         "batch_no", "snapshot_time", "master_id", "country", "address",
@@ -49,6 +49,46 @@ class BrandMeisterMySQLRepository:
         "batch_no", "snapshot_time", "tg_id", "device_id", "slot",
         "relation_type", "source",
     ]
+
+    # ── MySQL ODS 表 INSERT SQL ────────────────────────────────────
+    ODS_COUNT_INSERT_SQL = """
+        INSERT INTO ods_bm_device_online_count_all_1h
+        (batch_no, snapshot_time, device_type, count)
+        VALUES (:batch_no, :snapshot_time, :device_type, :count)
+    """
+    ODS_MASTER_INSERT_SQL = """
+        INSERT INTO ods_bm_master_all_1h
+        (batch_no, snapshot_time, master_id, country, address, connections)
+        VALUES (:batch_no, :snapshot_time, :master_id, :country, :address, :connections)
+    """
+    ODS_DEVICE_INSERT_SQL = """
+        INSERT INTO ods_bm_device_all_1h
+        (batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware,
+         terminal_type, agent, tx, rx, colorcode, status_code, status_text, master_id,
+         country, lat, lon, city, website, pep, agl, priorityDescription, description,
+         extra, connection_info)
+        VALUES (:batch_no, :snapshot_time, :node_id, :callsign, :device_type, :hardware,
+                :firmware, :terminal_type, :agent, :tx, :rx, :colorcode, :status_code,
+                :status_text, :master_id, :country, :lat, :lon, :city, :website, :pep,
+                :agl, :priorityDescription, :description, :extra, :connection_info)
+    """
+    ODS_CLUSTER_INSERT_SQL = """
+        INSERT INTO ods_bm_cluster_all_1h
+        (batch_no, snapshot_time, cluster_id, name, master_id, country, talkgroup,
+         repeatersOnly, connections)
+        VALUES (:batch_no, :snapshot_time, :cluster_id, :name, :master_id, :country,
+                :talkgroup, :repeatersOnly, :connections)
+    """
+    ODS_TALKGROUP_INSERT_SQL = """
+        INSERT INTO ods_bm_talkgroup_all_1h
+        (batch_no, snapshot_time, tg_id, name, connections, country, connection_info)
+        VALUES (:batch_no, :snapshot_time, :tg_id, :name, :connections, :country, :connection_info)
+    """
+    ODS_RELATION_INSERT_SQL = """
+        INSERT INTO ods_bm_talkgroup_device_relation_all_1h
+        (batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source)
+        VALUES (:batch_no, :snapshot_time, :tg_id, :device_id, :slot, :relation_type, :source)
+    """
 
     # ── MySQL DIM 表 UPSERT 设置 ────────────────────────────────────
     DIM_MASTER_UPSERT_SQL = (
@@ -92,18 +132,8 @@ class BrandMeisterMySQLRepository:
         "lat=VALUES(lat), lon=VALUES(lon)"
     )
 
-    def __init__(self, mysql_manager, clickhouse_manager: "ClickHouseStorageManager") -> None:
+    def __init__(self, mysql_manager: "RelationalStorageManager") -> None:
         self.mysql_manager = mysql_manager
-        self.clickhouse_manager = clickhouse_manager
-
-    # ── 写入辅助 ──────────────────────────────────────────────────────
-
-    async def _ck_insert_rows(self, table: str, columns: list[str], dict_rows: list[dict]) -> None:
-        """dict 行 → list-of-lists 批量写入 CK。"""
-        rows = []
-        for dr in dict_rows:
-            rows.append([dr.get(col) for col in columns])
-        await self.clickhouse_manager.insert_rows(table, rows, columns)
 
     # ── persist_device_master_snapshot ─────────────────────────────
 
@@ -113,16 +143,19 @@ class BrandMeisterMySQLRepository:
         masters: list[BrandMeisterMasterSnapshot],
         count_records: list[dict],
     ) -> None:
-        # ODS → CK: ods_bm_device_online_count_all_1h
+        # ODS → MySQL: ods_bm_device_online_count_all_1h
         if count_records:
             count_rows = [
                 {"batch_no": cr["batch_no"], "snapshot_time": cr["snapshot_time"],
                  "device_type": cr["device_type"], "count": cr["count"]}
                 for cr in count_records
             ]
-            await self._ck_insert_rows("ods_bm_device_online_count_all_1h", self.ODS_COL_COUNT, count_rows)
+            for i in range(0, len(count_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.ODS_COUNT_INSERT_SQL, count_rows[i:i + self.BATCH_SIZE],
+                )
 
-        # ODS → CK: ods_bm_master_all_1h
+        # ODS → MySQL: ods_bm_master_all_1h
         if masters:
             master_rows = [
                 {"batch_no": int(m.batch_no) if m.batch_no else 0, "snapshot_time": m.snapshot_time,
@@ -130,12 +163,18 @@ class BrandMeisterMySQLRepository:
                  "connections": m.connections}
                 for m in masters
             ]
-            await self._ck_insert_rows("ods_bm_master_all_1h", self.ODS_COL_MASTER, master_rows)
+            for i in range(0, len(master_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.ODS_MASTER_INSERT_SQL, master_rows[i:i + self.BATCH_SIZE],
+                )
 
-        # ODS → CK: ods_bm_device_all_1h
+        # ODS → MySQL: ods_bm_device_all_1h
         if devices:
             device_rows = [self._device_od_row(d) for d in devices]
-            await self._ck_insert_rows("ods_bm_device_all_1h", self.ODS_COL_DEVICE, device_rows)
+            for i in range(0, len(device_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.ODS_DEVICE_INSERT_SQL, device_rows[i:i + self.BATCH_SIZE],
+                )
 
         # DIM → MySQL: dim_bm_master（UPSERT）
         if masters:
@@ -166,7 +205,7 @@ class BrandMeisterMySQLRepository:
         if not clusters:
             return
 
-        # ODS → CK: ods_bm_cluster_all_1h
+        # ODS → MySQL: ods_bm_cluster_all_1h
         cluster_rows = [
             {"batch_no": int(c.batch_no) if c.batch_no else 0, "snapshot_time": c.snapshot_time,
              "cluster_id": c.cluster_id, "name": c.name, "master_id": c.master_id,
@@ -174,7 +213,10 @@ class BrandMeisterMySQLRepository:
              "repeatersOnly": c.repeaters_only, "connections": c.connections}
             for c in clusters
         ]
-        await self._ck_insert_rows("ods_bm_cluster_all_1h", self.ODS_COL_CLUSTER, cluster_rows)
+        for i in range(0, len(cluster_rows), self.BATCH_SIZE):
+            await self.mysql_manager.execute_many(
+                self.ODS_CLUSTER_INSERT_SQL, cluster_rows[i:i + self.BATCH_SIZE],
+            )
 
         # DIM → MySQL: dim_bm_cluster（UPSERT）
         cluster_dim_rows = [
@@ -202,16 +244,19 @@ class BrandMeisterMySQLRepository:
         if not talkgroups:
             return
 
-        # ODS → CK: ods_bm_talkgroup_all_1h
+        # ODS → MySQL: ods_bm_talkgroup_all_1h
         tg_rows = [
             {"batch_no": int(tg.batch_no) if tg.batch_no else 0, "snapshot_time": tg.snapshot_time,
              "tg_id": tg.tg_id, "name": tg.name, "connections": tg.connections,
              "country": tg.country, "connection_info": "{}"}
             for tg in talkgroups
         ]
-        await self._ck_insert_rows("ods_bm_talkgroup_all_1h", self.ODS_COL_TALKGROUP, tg_rows)
+        for i in range(0, len(tg_rows), self.BATCH_SIZE):
+            await self.mysql_manager.execute_many(
+                self.ODS_TALKGROUP_INSERT_SQL, tg_rows[i:i + self.BATCH_SIZE],
+            )
 
-        # ODS → CK: ods_bm_talkgroup_device_relation_all_1h
+        # ODS → MySQL: ods_bm_talkgroup_device_relation_all_1h
         if relations:
             rel_rows = [
                 {"batch_no": int(r.batch_no) if r.batch_no else 0,
@@ -221,9 +266,10 @@ class BrandMeisterMySQLRepository:
                  "relation_type": r.relation_type, "source": r.source}
                 for r in relations
             ]
-            await self._ck_insert_rows(
-                "ods_bm_talkgroup_device_relation_all_1h", self.ODS_COL_RELATION, rel_rows,
-            )
+            for i in range(0, len(rel_rows), self.BATCH_SIZE):
+                await self.mysql_manager.execute_many(
+                    self.ODS_RELATION_INSERT_SQL, rel_rows[i:i + self.BATCH_SIZE],
+                )
 
         # DIM → MySQL: dim_bm_talkgroup（UPSERT）
         tg_dim_rows = [
@@ -254,9 +300,10 @@ class BrandMeisterMySQLRepository:
              "relation_type": r.relation_type, "source": r.source}
             for r in relations
         ]
-        await self._ck_insert_rows(
-            "ods_bm_talkgroup_device_relation_all_1h", self.ODS_COL_RELATION, rel_rows,
-        )
+        for i in range(0, len(rel_rows), self.BATCH_SIZE):
+            await self.mysql_manager.execute_many(
+                self.ODS_RELATION_INSERT_SQL, rel_rows[i:i + self.BATCH_SIZE],
+            )
 
     # ── load 方法（从 MySQL 读取 ODS 数据） ──────────────────────────
 

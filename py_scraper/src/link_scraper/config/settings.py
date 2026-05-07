@@ -221,7 +221,7 @@ class Settings:
                 db=int(os.getenv("REDIS_DB", "0")),
             ),
             mysql=MySQLConfig(
-                host=os.getenv("MYSQL_HOST", "8.136.185.180"),
+                host=os.getenv("MYSQL_HOST", "120.55.68.52"),
                 user=os.getenv("MYSQL_USER", "root"),
                 password=os.getenv("MYSQL_PASSWORD", "0595"),
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
@@ -477,7 +477,7 @@ class Settings:
             ),
             source_name=source_name,
             enabled_modules=enabled_modules,
-            enable_graph_sync=_read_bool_env("ENABLE_GRAPH_SYNC", True),
+            enable_graph_sync=_read_bool_env("ENABLE_GRAPH_SYNC", False),
         )
 
 

@@ -14,7 +14,6 @@ from ..models.record import (
 )
 
 if TYPE_CHECKING:
-    from ....database.clickhouse_manager import ClickHouseStorageManager
     from ....database.mysql_manager import RelationalStorageManager
     from ....database.neo4j_manager import GraphStorageManager
 
@@ -59,11 +58,9 @@ class ArednOnlineSnapshotRepository:
         self,
         mysql_manager: "RelationalStorageManager",
         neo4j_manager: "GraphStorageManager",
-        clickhouse_manager: "ClickHouseStorageManager | None" = None,
     ) -> None:
         self.mysql_manager = mysql_manager
         self.neo4j_manager = neo4j_manager
-        self.clickhouse_manager = clickhouse_manager
 
     async def persist_mysql_snapshot(
         self,
@@ -71,46 +68,53 @@ class ArednOnlineSnapshotRepository:
         detail_records: list[ArednOnlineDetailRecord],
         dim_records: list[ArednDimDetailRecord],
     ) -> None:
-        # 1. CK: ods_aredn_node_online_count
-        await self.clickhouse_manager.insert_rows(
-            "ods_aredn_node_online_count",
-            [[count_record.count, count_record.timestamp]],
-            ["count", "timestamp"],
-        )
+        # 1. MySQL: ods_aredn_node_online_count
+        count_sql = """
+            INSERT INTO ods_aredn_node_online_count (count, timestamp)
+            VALUES (:count, :timestamp)
+        """
+        await self.mysql_manager.execute_many(count_sql, [{
+            "count": count_record.count,
+            "timestamp": count_record.timestamp,
+        }])
 
-        # 2. CK: ods_aredn_node_online_details
-        detail_rows = []
-        for record in detail_records:
-            if not record.validate():
-                continue
-            detail_rows.append([
-                record.name,
-                record.callsign,
-                json.dumps(record.node_details, ensure_ascii=True) if record.node_details else "{}",
-                json.dumps(record.tunnels, ensure_ascii=True) if record.tunnels else "{}",
-                record.lat,
-                record.lon,
-                record.mlat,
-                record.mlon,
-                record.gridsquare,
-                json.dumps(record.meshrf, ensure_ascii=True) if record.meshrf else "{}",
-                json.dumps(record.sysinfo, ensure_ascii=True) if record.sysinfo else "{}",
-                json.dumps(record.interfaces, ensure_ascii=True) if record.interfaces else "[]",
-                json.dumps(record.link_info, ensure_ascii=True) if record.link_info else "{}",
-                record.lastseen,
-                record.firstseen,
-                record.batch_no,
-                json.dumps(record.connection_info, ensure_ascii=True) if record.connection_info else "{}",
-            ])
-        if detail_rows:
-            detail_cols = [
-                "name", "callsign", "node_details", "tunnels", "lat", "lon",
-                "mlat", "mlon", "gridsquare", "meshrf", "sysinfo", "interfaces",
-                "link_info", "lastseen", "firstseen", "batch_no", "connection_info",
-            ]
-            await self.clickhouse_manager.insert_rows(
-                "ods_aredn_node_online_details", detail_rows, detail_cols,
-            )
+        # 2. MySQL: ods_aredn_node_online_details (批量插入)
+        if detail_records:
+            detail_params = []
+            for record in detail_records:
+                if not record.validate():
+                    continue
+                detail_params.append({
+                    "name": record.name,
+                    "callsign": record.callsign,
+                    "node_details": json.dumps(record.node_details, ensure_ascii=True) if record.node_details else "{}",
+                    "tunnels": json.dumps(record.tunnels, ensure_ascii=True) if record.tunnels else "{}",
+                    "lat": record.lat,
+                    "lon": record.lon,
+                    "mlat": record.mlat,
+                    "mlon": record.mlon,
+                    "gridsquare": record.gridsquare,
+                    "meshrf": json.dumps(record.meshrf, ensure_ascii=True) if record.meshrf else "{}",
+                    "sysinfo": json.dumps(record.sysinfo, ensure_ascii=True) if record.sysinfo else "{}",
+                    "interfaces": json.dumps(record.interfaces, ensure_ascii=True) if record.interfaces else "[]",
+                    "link_info": json.dumps(record.link_info, ensure_ascii=True) if record.link_info else "{}",
+                    "lastseen": record.lastseen,
+                    "firstseen": record.firstseen,
+                    "batch_no": record.batch_no,
+                    "connection_info": json.dumps(record.connection_info, ensure_ascii=True) if record.connection_info else "{}",
+                })
+
+            if detail_params:
+                detail_sql = """
+                    INSERT INTO ods_aredn_node_online_details
+                    (name, callsign, node_details, tunnels, lat, lon, mlat, mlon, gridsquare,
+                     meshrf, sysinfo, interfaces, link_info, lastseen, firstseen, batch_no, connection_info)
+                    VALUES (:name, :callsign, :node_details, :tunnels, :lat, :lon, :mlat, :mlon, :gridsquare,
+                            :meshrf, :sysinfo, :interfaces, :link_info, :lastseen, :firstseen, :batch_no, :connection_info)
+                """
+                for i in range(0, len(detail_params), self.BATCH_SIZE):
+                    batch = detail_params[i:i + self.BATCH_SIZE]
+                    await self.mysql_manager.execute_many(detail_sql, batch)
 
         # 3. MySQL: dim_aredn_node_detail（UPSERT，以 name 唯一键）
         dim_params = []

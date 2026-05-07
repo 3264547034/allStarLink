@@ -1,6 +1,6 @@
-/* Element Plus 暗紫色科技风主题覆盖 */
+/* Element Plus 鏆楃传鑹茬鎶€椋庝富棰樿鐩?*/
 
-/* === 基础组件覆盖 === */
+/* === 鍩虹缁勪欢瑕嗙洊 === */
 .el-button {
   border-radius: var(--radius-md);
   font-weight: 500;
@@ -56,7 +56,7 @@
   border-color: var(--error);
 }
 
-/* === 卡片组件 === */
+/* === 鍗＄墖缁勪欢 === */
 .el-card {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
@@ -98,7 +98,7 @@
   color: var(--text-primary);
 }
 
-/* === 表格组件 === */
+/* === 琛ㄦ牸缁勪欢 === */
 .el-table {
   background: var(--bg-card) !important;
   color: var(--text-primary) !important;
@@ -112,7 +112,7 @@
   display: none !important;
 }
 
-/* 表头样式 */
+/* 琛ㄥご鏍峰紡 */
 .el-table th.el-table__cell {
   background: var(--surface-primary) !important;
   color: var(--text-primary) !important;
@@ -128,7 +128,7 @@
   border-right: none !important;
 }
 
-/* 表格内容单元格 */
+/* 琛ㄦ牸鍐呭鍗曞厓鏍?*/
 .el-table td.el-table__cell {
   background: var(--bg-card) !important;
   border-bottom: 1px solid var(--border-secondary) !important;
@@ -141,12 +141,12 @@
   border-right: none !important;
 }
 
-/* 表格行悬停效果 */
+/* 琛ㄦ牸琛屾偓鍋滄晥鏋?*/
 .el-table__body tr:hover td.el-table__cell {
   background: rgba(37, 99, 235, 0.05) !important;
 }
 
-/* 移除斑马纹效果，统一背景色 */
+/* 绉婚櫎鏂戦┈绾规晥鏋滐紝缁熶竴鑳屾櫙鑹?*/
 .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
   background: var(--bg-card) !important;
 }
@@ -155,17 +155,17 @@
   background: rgba(37, 99, 235, 0.05) !important;
 }
 
-/* 表格行 */
+/* 琛ㄦ牸琛?*/
 .el-table__row {
   background: var(--bg-card) !important;
 }
 
-/* 空数据提示 */
+/* 绌烘暟鎹彁绀?*/
 .el-table__empty-text {
   color: var(--text-secondary) !important;
 }
 
-/* 表格外层容器 */
+/* 琛ㄦ牸澶栧眰瀹瑰櫒 */
 .el-table__body-wrapper {
   background: var(--bg-card) !important;
 }
@@ -174,7 +174,7 @@
   background: var(--surface-primary) !important;
 }
 
-/* === 输入组件 === */
+/* === 杈撳叆缁勪欢 === */
 .el-input {
   --el-input-border-color: var(--border-primary);
   --el-input-hover-border-color: var(--primary-color);
@@ -211,7 +211,7 @@
   color: var(--text-disabled);
 }
 
-/* === 选择器组件 === */
+/* === 閫夋嫨鍣ㄧ粍浠?=== */
 .el-select {
   --el-select-border-color-hover: var(--primary-color);
   --el-select-input-focus-border-color: var(--primary-color);
@@ -248,7 +248,7 @@
   font-weight: 600;
 }
 
-/* === 分页组件 === */
+/* === 鍒嗛〉缁勪欢 === */
 .el-pagination {
   color: var(--text-primary);
   display: flex;
@@ -312,7 +312,7 @@
   box-shadow: var(--shadow-md), var(--glow-primary);
 }
 
-/* === 对话框组件 === */
+/* === 瀵硅瘽妗嗙粍浠?=== */
 .el-dialog {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
@@ -370,13 +370,13 @@
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
-/* === 遮罩层 === */
+/* === 閬僵灞?=== */
 .el-overlay {
   background-color: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(4px);
 }
 
-/* === 标签组件 === */
+/* === 鏍囩缁勪欢 === */
 .el-tag {
   border-radius: var(--radius-md) !important;
   border: 1px solid transparent !important;
@@ -416,32 +416,32 @@
   color: var(--info) !important;
 }
 
-/* 默认标签样式 */
+/* 榛樿鏍囩鏍峰紡 */
 .el-tag:not([class*="--"]) {
   background: var(--surface-secondary) !important;
   border-color: var(--border-primary) !important;
   color: var(--text-primary) !important;
 }
 
-/* 小尺寸标签 */
+/* 灏忓昂瀵告爣绛?*/
 .el-tag--small {
   font-size: 11px !important;
   padding: 2px 6px !important;
 }
 
-/* 大尺寸标签 */
+/* 澶у昂瀵告爣绛?*/
 .el-tag--large {
   font-size: 14px !important;
   padding: 6px 12px !important;
 }
 
-/* 标签悬停效果 */
+/* 鏍囩鎮仠鏁堟灉 */
 .el-tag:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm), var(--glow-primary);
 }
 
-/* === 统计组件 === */
+/* === 缁熻缁勪欢 === */
 .el-statistic {
   color: var(--text-primary);
 }
@@ -460,7 +460,7 @@
   line-height: 1.2;
 }
 
-/* === 加载组件 === */
+/* === 鍔犺浇缁勪欢 === */
 .el-loading-mask {
   background-color: rgba(255, 255, 255, 0.75);
   backdrop-filter: blur(6px);
@@ -475,7 +475,7 @@
   font-weight: 500;
 }
 
-/* === 消息提示 === */
+/* === 娑堟伅鎻愮ず === */
 .el-message {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
@@ -505,7 +505,7 @@
   background: rgba(2, 132, 199, 0.08);
 }
 
-/* === 进度条 === */
+/* === 杩涘害鏉?=== */
 .el-progress-bar__outer {
   background-color: var(--surface-secondary);
   border-radius: var(--radius-full);
@@ -539,7 +539,7 @@
   100% { transform: translateX(100%); }
 }
 
-/* === 开关组件 === */
+/* === 寮€鍏崇粍浠?=== */
 .el-switch {
   --el-switch-on-color: var(--primary-color);
   --el-switch-off-color: var(--surface-secondary);
@@ -555,7 +555,7 @@
   box-shadow: var(--glow-primary);
 }
 
-/* === 时间选择器 === */
+/* === 鏃堕棿閫夋嫨鍣?=== */
 .el-date-editor {
   --el-date-editor-width: 220px;
 }
@@ -581,7 +581,7 @@
   background: var(--bg-card);
 }
 
-/* === 下拉菜单 === */
+/* === 涓嬫媺鑿滃崟 === */
 .el-dropdown-menu {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
@@ -602,7 +602,7 @@
   color: var(--primary-light);
 }
 
-/* === 工具提示 === */
+/* === 宸ュ叿鎻愮ず === */
 .el-tooltip__popper {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
@@ -616,7 +616,7 @@
   border-color: var(--border-primary);
 }
 
-/* === 响应式优化 === */
+/* === 鍝嶅簲寮忎紭鍖?=== */
 @media (max-width: 768px) {
   .el-dialog {
     width: 95%;

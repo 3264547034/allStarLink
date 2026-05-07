@@ -174,9 +174,11 @@ class NodeTopologyWorker:
             await self._delete_offline_node(data)
             return
 
-        bundle = self.parse_service.parse_node_detail(data, self.current_batch_no)
+
+        bundle = await self.parse_service.parse_node_detail(data, self.current_batch_no)
         if not bundle:
             return
+
 
         await self.sync_service.sync_bundle(bundle)
         await self.ods_service.write_bundle(bundle)

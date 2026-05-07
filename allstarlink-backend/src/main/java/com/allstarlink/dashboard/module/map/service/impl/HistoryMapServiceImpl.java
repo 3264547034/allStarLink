@@ -5,8 +5,8 @@ import com.allstarlink.dashboard.framework.exception.BusinessException;
 import com.allstarlink.dashboard.module.map.enums.MapSourceEnum;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapBatchListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapEdgeResponse;
-import com.allstarlink.dashboard.module.map.model.response.HistoryMapNodeEdgesResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapNodeResponse;
+import com.allstarlink.dashboard.module.map.model.response.HistoryMapSubgraphResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTileMetaResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeListResponse;
 import com.allstarlink.dashboard.module.map.model.response.HistoryMapTopNodeResponse;
@@ -24,12 +24,17 @@ import com.allstarlink.dashboard.module.maptile.model.dto.MapTileTopologyNodeDto
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.stream.Collectors;
 
 /**
@@ -39,7 +44,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class HistoryMapServiceImpl implements HistoryMapService {
 
-    private static final int DEFAULT_NODE_LIMIT = 100;
+    private static final String SUBGRAPH_MODE_N_HOP = "N_HOP";
+
+    private static final String SUBGRAPH_MODE_CONNECTED_NETWORK = "CONNECTED_NETWORK";
 
     private static final int VIEWPORT_SUMMARY_ZOOM = 5;
 
@@ -57,9 +64,9 @@ public class HistoryMapServiceImpl implements HistoryMapService {
 
     @Override
     public HistoryMapBatchListResponse listBatches(String source, String date) {
-        // 1. 历史地图批次状态统一按近 7 天返回，date 参数仅保留接口兼容。
-        // 2. 批次是否有数据由 Neo4j 判定，是否已生成由本地地图缓存文件判定。
-        // 3. 查询结果先走 Redis 1 小时缓存，避免前端频繁刷新时反复扫描 Neo4j。
+        // 1. 历史地图批次状态统一按近 30 天返回，date 参数仅作为兼容保留。
+        // 2. 批次是否有数据由 Neo4j 判定，是否已生成由本地缓存文件判定。
+        // 3. 查询结果优先走 Redis 缓存，避免前端频繁刷新时重复扫描数据源。
         MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         return historyMapBatchStatusService.listRecentBatchStatuses(sourceEnum);
     }
@@ -86,43 +93,30 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     }
 
     @Override
-    public HistoryMapNodeEdgesResponse getEdgesByNode(String source, String batchNo, String nodeId, Integer limit) {
+    public HistoryMapSubgraphResponse getSubgraphByNode(String source, String batchNo, String nodeId, Integer hop) {
         MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         validateBatchNo(batchNo);
-        if (nodeId == null || nodeId.trim().isEmpty()) {
-            throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "nodeId 不能为空");
-        }
+        validateNodeId(nodeId);
+        validateHop(hop);
 
-        int resolvedLimit = limit == null || limit <= 0 ? DEFAULT_NODE_LIMIT : limit;
-        MapTileTopologyAdjacencyItemDto itemDto = historyMapTopologyCacheReader.readAdjacencyItem(sourceEnum, batchNo, nodeId);
+        // 1. 先读取当前批次的邻接缓存，保证 N-hop 遍历和地图快照口径一致。
+        // 2. 再从目标节点开始按层做 BFS，只扩展到指定 hop 为止。
+        // 3. 最后把遍历结果映射成统一的子图响应，供前端直接复用渲染。
+        MapTileTopologyAdjacencyCacheDto cacheDto = historyMapTopologyCacheReader.readAdjacencyCache(sourceEnum, batchNo);
+        return buildSubgraphResponse(cacheDto, batchNo, nodeId, hop, false);
+    }
 
-        // 1. 先从邻接索引缓存中直接取出该节点的一跳关系，不再实时查询 Neo4j。
-        // 2. 再按 limit 截断邻居和边，保证前端点击聚焦时返回量可控。
-        // 3. 最后统一转换成节点响应和边响应，前端不需要感知数据来源已切到缓存文件。
-        List<MapTileTopologyNodeDto> neighborNodes = itemDto.getNeighbors() == null
-                ? Collections.<MapTileTopologyNodeDto>emptyList()
-                : itemDto.getNeighbors();
-        List<MapTileTopologyEdgeDto> neighborEdges = itemDto.getEdges() == null
-                ? Collections.<MapTileTopologyEdgeDto>emptyList()
-                : itemDto.getEdges();
+    @Override
+    public HistoryMapSubgraphResponse getNetworkByNode(String source, String batchNo, String nodeId) {
+        MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
+        validateBatchNo(batchNo);
+        validateNodeId(nodeId);
 
-        List<HistoryMapNodeResponse> nodeResponses = new ArrayList<HistoryMapNodeResponse>();
-        nodeResponses.add(toNodeResponse(itemDto.getNode(), true));
-        for (MapTileTopologyNodeDto item : limitNodes(neighborNodes, resolvedLimit)) {
-            nodeResponses.add(toNodeResponse(item, false));
-        }
-
-        List<HistoryMapEdgeResponse> edgeResponses = limitEdges(neighborEdges, resolvedLimit).stream()
-                .map(this::toEdgeResponse)
-                .collect(Collectors.toList());
-
-        HistoryMapNodeEdgesResponse response = new HistoryMapNodeEdgesResponse();
-        response.setBatchNo(batchNo);
-        response.setNodeId(nodeId);
-        response.setNodes(nodeResponses);
-        response.setEdges(edgeResponses);
-        response.setDegraded(neighborEdges.size() > resolvedLimit);
-        return response;
+        // 1. 先读取当前批次的邻接缓存，确保整网遍历复用已有拓扑快照。
+        // 2. 再从目标节点开始做全量 BFS，直到当前连通分量不再出现新节点。
+        // 3. 最后按统一响应结构返回整张连通网络，便于前端复用同一套渲染逻辑。
+        MapTileTopologyAdjacencyCacheDto cacheDto = historyMapTopologyCacheReader.readAdjacencyCache(sourceEnum, batchNo);
+        return buildSubgraphResponse(cacheDto, batchNo, nodeId, null, true);
     }
 
     @Override
@@ -130,9 +124,9 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         MapSourceEnum sourceEnum = MapSourceEnum.fromCode(source);
         validateBatchNo(batchNo);
 
-        // 1. 直接读取当前批次的全量边缓存，避免全图拓扑按钮继续走视口裁剪链路。
-        // 2. 统一过滤缺失经纬度的边，保证前端收到的结果都可以直接绘制。
-        // 3. 该接口不做截断，明确返回当前批次缓存中的完整拓扑边集合。
+        // 1. 直接读取当前批次的全量边缓存，避免全图拓扑查询继续回源。
+        // 2. 再统一过滤缺失经纬度的边，保证前端收到后即可直接绘制。
+        // 3. 该接口不做截断，明确返回当前批次缓存中的完整边集合。
         MapTileTopologyEdgesCacheDto cacheDto = historyMapTopologyCacheReader.readEdgesCache(sourceEnum, batchNo);
         List<MapTileTopologyEdgeDto> cachedEdges = cacheDto.getEdges() == null
                 ? Collections.<MapTileTopologyEdgeDto>emptyList()
@@ -161,9 +155,9 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         int resolvedLimit = limit == null || limit <= 0 ? 20 : Math.min(limit, 100);
         MapTileTopologyAdjacencyCacheDto cacheDto = historyMapTopologyCacheReader.readAdjacencyCache(sourceEnum, batchNo);
 
-        // 1. 先读取当前批次的一跳邻接缓存，避免前台表格查询再回源 Neo4j。
+        // 1. 先读取当前批次的邻接缓存，避免表格查询再次回源数据仓库。
         // 2. 再按节点连接数倒序排序，取出当前批次最活跃的前 N 个节点。
-        // 3. 最后统一映射成表格响应对象，供前端直接展示并支持“定位”动作。
+        // 3. 最后统一映射成表格响应对象，供前端直接展示和定位。
         List<HistoryMapTopNodeResponse> nodes = new ArrayList<HistoryMapTopNodeResponse>();
         if (cacheDto.getNodes() != null && !cacheDto.getNodes().isEmpty()) {
             nodes = cacheDto.getNodes().values().stream()
@@ -220,6 +214,117 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         response.setDegraded(viewportEdges.size() > finalLimit);
         response.setEdges(rankedEdges);
         return response;
+    }
+
+    private HistoryMapSubgraphResponse buildSubgraphResponse(MapTileTopologyAdjacencyCacheDto cacheDto,
+                                                             String batchNo,
+                                                             String nodeId,
+                                                             Integer hop,
+                                                             boolean wholeNetwork) {
+        Map<String, MapTileTopologyAdjacencyItemDto> adjacencyMap = cacheDto.getNodes();
+        MapTileTopologyAdjacencyItemDto rootItem = adjacencyMap == null ? null : adjacencyMap.get(nodeId);
+        if (adjacencyMap == null || adjacencyMap.isEmpty() || rootItem == null || rootItem.getNode() == null) {
+            throw new BusinessException(BaseErrorCode.NOT_FOUND, "指定节点在拓扑缓存中不存在");
+        }
+
+        Map<String, Integer> depthMap = new HashMap<String, Integer>();
+        Map<String, MapTileTopologyNodeDto> visitedNodeMap = new LinkedHashMap<String, MapTileTopologyNodeDto>();
+        Map<String, MapTileTopologyEdgeDto> collectedEdgeMap = new LinkedHashMap<String, MapTileTopologyEdgeDto>();
+        Queue<String> queue = new ArrayDeque<String>();
+
+        // 1. 先把根节点放入队列和深度表，作为子图遍历的起点。
+        // 2. 再按层弹出节点，逐步收集节点与边，并按模式决定是否继续扩展。
+        // 3. 边使用无向唯一键去重，避免邻接缓存双向展开后出现重复渲染。
+        queue.offer(nodeId);
+        depthMap.put(nodeId, 0);
+        while (!queue.isEmpty()) {
+            String currentNodeId = queue.poll();
+            MapTileTopologyAdjacencyItemDto currentItem = adjacencyMap.get(currentNodeId);
+            if (currentItem == null || currentItem.getNode() == null) {
+                continue;
+            }
+
+            visitedNodeMap.put(currentNodeId, currentItem.getNode());
+            int currentDepth = depthMap.get(currentNodeId);
+
+            List<MapTileTopologyEdgeDto> currentEdges = currentItem.getEdges() == null
+                    ? Collections.<MapTileTopologyEdgeDto>emptyList()
+                    : currentItem.getEdges();
+            for (MapTileTopologyEdgeDto edgeDto : currentEdges) {
+                if (!hasEdgeCoordinates(edgeDto)) {
+                    continue;
+                }
+                collectedEdgeMap.put(buildUndirectedEdgeKey(edgeDto.getSourceNodeId(), edgeDto.getTargetNodeId()), edgeDto);
+            }
+
+            if (!wholeNetwork && currentDepth >= hop) {
+                continue;
+            }
+
+            List<MapTileTopologyNodeDto> neighbors = currentItem.getNeighbors() == null
+                    ? Collections.<MapTileTopologyNodeDto>emptyList()
+                    : currentItem.getNeighbors();
+            for (MapTileTopologyNodeDto neighbor : neighbors) {
+                if (neighbor == null || neighbor.getNodeId() == null || depthMap.containsKey(neighbor.getNodeId())) {
+                    continue;
+                }
+
+                depthMap.put(neighbor.getNodeId(), currentDepth + 1);
+                queue.offer(neighbor.getNodeId());
+            }
+        }
+
+        Set<String> allowedNodeIds = new HashSet<String>(visitedNodeMap.keySet());
+
+        List<HistoryMapNodeResponse> nodeResponses = new ArrayList<HistoryMapNodeResponse>(visitedNodeMap.size());
+        for (Map.Entry<String, MapTileTopologyNodeDto> entry : visitedNodeMap.entrySet()) {
+            nodeResponses.add(toNodeResponse(entry.getValue(), nodeId.equals(entry.getKey())));
+        }
+
+        List<HistoryMapEdgeResponse> edgeResponses = new ArrayList<HistoryMapEdgeResponse>(collectedEdgeMap.size());
+        for (MapTileTopologyEdgeDto edgeDto : collectedEdgeMap.values()) {
+            if (!allowedNodeIds.contains(edgeDto.getSourceNodeId()) || !allowedNodeIds.contains(edgeDto.getTargetNodeId())) {
+                continue;
+            }
+            if (!wholeNetwork && !shouldIncludeHopEdge(edgeDto, depthMap, hop)) {
+                continue;
+            }
+            edgeResponses.add(toEdgeResponse(edgeDto));
+        }
+
+        HistoryMapSubgraphResponse response = new HistoryMapSubgraphResponse();
+        response.setBatchNo(batchNo);
+        response.setNodeId(nodeId);
+        response.setMode(wholeNetwork ? SUBGRAPH_MODE_CONNECTED_NETWORK : SUBGRAPH_MODE_N_HOP);
+        response.setHop(wholeNetwork ? null : hop);
+        response.setNodes(nodeResponses);
+        response.setEdges(edgeResponses);
+        return response;
+    }
+
+    /**
+     * 按 N-hop 语义判断边是否应该纳入子图。
+     *
+     * @param edgeDto 拓扑边缓存对象
+     * @param depthMap 节点深度映射
+     * @param hop N-hop 级别
+     * @return 是否纳入当前子图
+     */
+    private boolean shouldIncludeHopEdge(MapTileTopologyEdgeDto edgeDto, Map<String, Integer> depthMap, Integer hop) {
+        // 1. 先读取边两端节点的 BFS 深度，缺失任一端时直接排除。
+        // 2. 再要求两端节点都落在当前 hop 范围内，避免把更外层节点的边混入结果。
+        // 3. 最后要求边至少有一端来自“可继续扩展的前沿层”，从而保证 hop=1 只保留中心节点到一跳邻居的星型连线。
+        Integer sourceDepth = depthMap.get(edgeDto.getSourceNodeId());
+        Integer targetDepth = depthMap.get(edgeDto.getTargetNodeId());
+        if (sourceDepth == null || targetDepth == null) {
+            return false;
+        }
+        if (sourceDepth > hop || targetDepth > hop) {
+            return false;
+        }
+
+        int minDepth = Math.min(sourceDepth, targetDepth);
+        return minDepth < hop;
     }
 
     private List<MapTileTopologyEdgeDto> filterEdgesByViewport(List<MapTileTopologyEdgeDto> edges,
@@ -295,20 +400,6 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         return new ArrayList<HistoryMapEdgeResponse>(rankedEdges.subList(0, finalLimit));
     }
 
-    private List<MapTileTopologyNodeDto> limitNodes(List<MapTileTopologyNodeDto> nodes, int limit) {
-        if (nodes.size() <= limit) {
-            return nodes;
-        }
-        return new ArrayList<MapTileTopologyNodeDto>(nodes.subList(0, limit));
-    }
-
-    private List<MapTileTopologyEdgeDto> limitEdges(List<MapTileTopologyEdgeDto> edges, int limit) {
-        if (edges.size() <= limit) {
-            return edges;
-        }
-        return new ArrayList<MapTileTopologyEdgeDto>(edges.subList(0, limit));
-    }
-
     private HistoryMapNodeResponse toNodeResponse(MapTileTopologyNodeDto nodeDto, boolean primary) {
         HistoryMapNodeResponse response = new HistoryMapNodeResponse();
         response.setNodeId(nodeDto.getNodeId());
@@ -353,6 +444,15 @@ public class HistoryMapServiceImpl implements HistoryMapService {
         return response;
     }
 
+    private String buildUndirectedEdgeKey(String sourceNodeId, String targetNodeId) {
+        String left = sourceNodeId == null ? "" : sourceNodeId;
+        String right = targetNodeId == null ? "" : targetNodeId;
+        if (left.compareTo(right) <= 0) {
+            return left + "->" + right;
+        }
+        return right + "->" + left;
+    }
+
     private int resolveViewportLimit(int zoom, Integer limit) {
         int thresholdLimit;
         if (zoom < VIEWPORT_SUMMARY_ZOOM) {
@@ -385,6 +485,18 @@ public class HistoryMapServiceImpl implements HistoryMapService {
     private void validateBatchNo(String batchNo) {
         if (batchNo == null || !batchNo.matches("\\d{10}")) {
             throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "batchNo 格式必须为 yyyyMMddHH");
+        }
+    }
+
+    private void validateNodeId(String nodeId) {
+        if (nodeId == null || nodeId.trim().isEmpty()) {
+            throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "nodeId 不能为空");
+        }
+    }
+
+    private void validateHop(Integer hop) {
+        if (hop == null || hop <= 0) {
+            throw new BusinessException(BaseErrorCode.VALIDATION_ERROR, "hop 必须为大于 0 的整数");
         }
     }
 

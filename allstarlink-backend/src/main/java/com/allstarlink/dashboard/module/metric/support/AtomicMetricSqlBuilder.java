@@ -11,11 +11,13 @@ import com.allstarlink.dashboard.module.metric.enums.MeasureTypeEnum;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricDateConditionDto;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricFilterConfigDto;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricFilterItemDto;
+import com.allstarlink.dashboard.module.metric.model.dto.MetricSortDto;
 import com.allstarlink.dashboard.module.metric.model.entity.MetricDO;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,8 @@ public class AtomicMetricSqlBuilder {
         appendFilterConditions(sqlBuilder, params, resolvedQuery.getFilterConfig(), fieldMap);
         appendDateCondition(sqlBuilder, params, resolvedQuery.getDateCondition(), fieldMap);
         appendGroupBy(sqlBuilder, resolvedQuery.getDimensionFieldIds(), fieldMap);
+        appendOrderBy(sqlBuilder, resolvedQuery.getSorts(), fieldMap);
+        appendLimit(sqlBuilder, params, resolvedQuery.getLimit());
 
         MetricSqlBuildResult result = new MetricSqlBuildResult();
         result.setSql(sqlBuilder.toString());
@@ -180,6 +184,9 @@ public class AtomicMetricSqlBuilder {
                 case IS_NULL:
                     sqlBuilder.append(" AND ").append(columnName).append(" IS NULL");
                     break;
+                case IS_NOT_NULL:
+                    sqlBuilder.append(" AND ").append(columnName).append(" IS NOT NULL");
+                    break;
                 default:
                     throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "unsupported filter operator");
             }
@@ -190,7 +197,7 @@ public class AtomicMetricSqlBuilder {
                                      Map<String, Object> params,
                                      MetricDateConditionDto dateCondition,
                                      Map<Long, MetaFieldDO> fieldMap) {
-        // 1. 未启用时间条件时直接跳过，避免额外 where 子句。
+        /* 1. 未启用时间条件时直接跳过，避免额外 where 子句。 */
         if (dateCondition == null) {
             return;
         }
@@ -202,23 +209,41 @@ public class AtomicMetricSqlBuilder {
         String columnName = quoteIdentifier(field.getName());
         DateTypeEnum dateTypeEnum = DateTypeEnum.fromCode(dateCondition.getDateType());
 
-        // 2. 按日期类型计算边界，并统一追加到 where 子句和命名参数中。
+        /* 2. 判断时间字段是否为数值型（如 ClickHouse 的 Int64 时间戳）。 */
+        boolean isNumericField = isNumericColumnType(field);
+
+        /* 3. 按日期类型计算边界，并统一追加到 where 子句和命名参数中。 */
         if (DateTypeEnum.CUSTOM == dateTypeEnum) {
             String startTime = dateCondition.getStartTime();
             String endTime = dateCondition.getEndTime();
             if (StrUtil.isBlank(startTime) || StrUtil.isBlank(endTime)) {
                 throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "custom date condition requires startTime and endTime");
             }
-            sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" <= :dateEnd");
-            params.put("dateStart", startTime);
-            params.put("dateEnd", endTime);
+            if (isNumericField) {
+                /* 3a. 数值型字段：将 YYYY-MM-DD 转为 YYYYMMDD00 / YYYYMMDD23。 */
+                sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" <= :dateEnd");
+                params.put("dateStart", Long.parseLong(startTime.replace("-", "") + "00"));
+                params.put("dateEnd", Long.parseLong(endTime.replace("-", "") + "23"));
+            } else {
+                sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" <= :dateEnd");
+                params.put("dateStart", startTime);
+                params.put("dateEnd", endTime);
+            }
             return;
         }
 
-        LocalDateTime[] range = resolveDateRange(dateTypeEnum);
-        sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" < :dateEnd");
-        params.put("dateStart", range[0]);
-        params.put("dateEnd", range[1]);
+        /* 4. 快捷类型统一计算边界。 */
+        if (isNumericField) {
+            Long[] range = resolveNumericDateRange(dateTypeEnum);
+            sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" < :dateEnd");
+            params.put("dateStart", range[0]);
+            params.put("dateEnd", range[1]);
+        } else {
+            LocalDateTime[] range = resolveDateRange(dateTypeEnum);
+            sqlBuilder.append(" AND ").append(columnName).append(" >= :dateStart AND ").append(columnName).append(" < :dateEnd");
+            params.put("dateStart", range[0]);
+            params.put("dateEnd", range[1]);
+        }
     }
 
     private void appendGroupBy(StringBuilder sqlBuilder, List<Long> dimensionFieldIds, Map<Long, MetaFieldDO> fieldMap) {
@@ -241,6 +266,47 @@ public class AtomicMetricSqlBuilder {
         }
     }
 
+    private void appendOrderBy(StringBuilder sqlBuilder, List<MetricSortDto> sorts, Map<Long, MetaFieldDO> fieldMap) {
+        // 1. 未配置排序项直接跳过，保持 SQL 简洁。
+        if (CollUtil.isEmpty(sorts)) {
+            return;
+        }
+
+        // 2. 有排序场景按 fieldId 映射为列名，并补充排序方向。
+        sqlBuilder.append(" ORDER BY ");
+        for (int i = 0; i < sorts.size(); i++) {
+            if (i > 0) {
+                sqlBuilder.append(", ");
+            }
+            MetricSortDto sort = sorts.get(i);
+            if (sort == null) {
+                continue;
+            }
+            Long fieldId = sort.getFieldId();
+            if (fieldId != null && fieldMap.containsKey(fieldId)) {
+                sqlBuilder.append(quoteIdentifier(fieldMap.get(fieldId).getName()));
+            } else {
+                sqlBuilder.append("metric_value");
+            }
+            if ("DESC".equalsIgnoreCase(sort.getDirection())) {
+                sqlBuilder.append(" DESC");
+            } else {
+                sqlBuilder.append(" ASC");
+            }
+        }
+    }
+
+    private void appendLimit(StringBuilder sqlBuilder, Map<String, Object> params, Integer limit) {
+        // 1. 未设置行数限制或不合法数值时直接跳过。
+        if (limit == null || limit <= 0) {
+            return;
+        }
+
+        // 2. 使用命名参数绑定 LIMIT 值，避免 SQL 注入风险。
+        sqlBuilder.append(" LIMIT :queryLimit");
+        params.put("queryLimit", limit);
+    }
+
     private LocalDateTime[] resolveDateRange(DateTypeEnum dateTypeEnum) {
         // 1. 先基于当前日期计算不同快捷时间类型的起止边界。
         LocalDate today = LocalDate.now();
@@ -255,6 +321,41 @@ public class AtomicMetricSqlBuilder {
             case LAST_YEAR:
                 LocalDate firstDayOfLastYear = today.minusYears(1).withDayOfYear(1);
                 return new LocalDateTime[]{firstDayOfLastYear.atStartOfDay(), firstDayOfLastYear.plusYears(1).atStartOfDay()};
+            default:
+                throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "unsupported date type");
+        }
+    }
+
+    /**
+     * 将 LocalDate 转为数值型时间戳 YYYYMMDD00。
+     *
+     * @param date 日期
+     * @return 数值型时间戳，如 2026050500
+     */
+    private Long toNumericDate(LocalDate date) {
+        return Long.parseLong(date.format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "00");
+    }
+
+    /**
+     * 解析数值型时间字段的快捷日期范围。
+     *
+     * @param dateTypeEnum 日期类型枚举
+     * @return [start, end) 数值型时间范围
+     */
+    private Long[] resolveNumericDateRange(DateTypeEnum dateTypeEnum) {
+        // 1. 基于当前日期计算快捷时间类型的数值起止边界。
+        LocalDate today = LocalDate.now();
+        switch (dateTypeEnum) {
+            case TODAY:
+                return new Long[]{toNumericDate(today), toNumericDate(today.plusDays(1))};
+            case LAST_7DAYS:
+                return new Long[]{toNumericDate(today.minusDays(6)), toNumericDate(today.plusDays(1))};
+            case LAST_MONTH:
+                LocalDate firstDayOfLastMonth = today.minusMonths(1).withDayOfMonth(1);
+                return new Long[]{toNumericDate(firstDayOfLastMonth), toNumericDate(firstDayOfLastMonth.plusMonths(1))};
+            case LAST_YEAR:
+                LocalDate firstDayOfLastYear = today.minusYears(1).withDayOfYear(1);
+                return new Long[]{toNumericDate(firstDayOfLastYear), toNumericDate(firstDayOfLastYear.plusYears(1))};
             default:
                 throw new BusinessException(MetricErrorCode.INVALID_METRIC_CONFIG, "unsupported date type");
         }
@@ -293,5 +394,19 @@ public class AtomicMetricSqlBuilder {
 
     private String quoteIdentifier(String identifier) {
         return "`" + identifier + "`";
+    }
+
+    /**
+     * 判断字段是否为数值数据库类型（如 Int64、UInt32、BIGINT）。
+     */
+    private boolean isNumericColumnType(MetaFieldDO field) {
+        /* 1. 空字段或空类型直接判否，避免空指针。 */
+        if (field == null || field.getDataType() == null) {
+            return false;
+        }
+        /* 2. 按原始数据库类型名中的关键字判断，兼容 MySQL / ClickHouse 常见数值类型。 */
+        String type = field.getDataType().toUpperCase();
+        return type.contains("INT") || type.contains("FLOAT")
+                || type.contains("DOUBLE") || type.contains("DECIMAL");
     }
 }

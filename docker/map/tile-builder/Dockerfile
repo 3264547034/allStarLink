@@ -30,3 +30,4 @@ RUN curl -L --retry 5 --retry-delay 5 --retry-connrefused \
 WORKDIR /workspace
 
 CMD ["tippecanoe", "--version"]
+d

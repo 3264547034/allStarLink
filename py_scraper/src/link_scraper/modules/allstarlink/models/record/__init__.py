@@ -92,6 +92,7 @@ class DimNodeRecord:
     affiliation_type: Optional[str]
     country: Optional[str]
     continent: Optional[str]
+    city: Optional[str]
     active: bool
     last_seen: datetime
     node_rank: Optional[str]

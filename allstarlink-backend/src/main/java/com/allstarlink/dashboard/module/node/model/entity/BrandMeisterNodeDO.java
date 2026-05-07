@@ -42,4 +42,12 @@ public class BrandMeisterNodeDO {
     private String extra;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
+
+    // 额外字段（用于不同查询场景）
+    private Integer deviceId;
+    private Double latitude;
+    private Double longitude;
+    private LocalDateTime lastSeen;
+    private String name;
+    private Integer talkgroupId;
 }

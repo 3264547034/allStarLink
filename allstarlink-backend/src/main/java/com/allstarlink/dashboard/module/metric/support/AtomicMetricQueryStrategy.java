@@ -14,6 +14,7 @@ import com.allstarlink.dashboard.module.metric.enums.MetricTypeEnum;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricDateConditionDto;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricFilterConfigDto;
 import com.allstarlink.dashboard.module.metric.model.dto.MetricFilterItemDto;
+import com.allstarlink.dashboard.module.metric.model.dto.MetricSortDto;
 import com.allstarlink.dashboard.module.metric.model.entity.MetricDO;
 import org.springframework.stereotype.Component;
 
@@ -78,10 +79,11 @@ public class AtomicMetricQueryStrategy extends AbstractMetricQueryStrategy {
     }
 
     private Map<Long, MetaFieldDO> loadFieldMap(MetricDO metric, MetricResolvedQuery resolvedQuery) {
-        // 1. 先汇总度量、维度、过滤和时间条件涉及的全部字段 ID。
+        // 1. 先汇总度量、维度、过滤、排序和时间条件涉及的全部字段 ID。
         List<Long> fieldIds = CollUtil.newArrayList(metricJsonCodec.readLongList(metric.getFieldIds()));
         fieldIds.addAll(resolvedQuery.getDimensionFieldIds());
         collectFilterFields(fieldIds, resolvedQuery.getFilterConfig());
+        collectSortFields(fieldIds, resolvedQuery.getSorts());
         collectDateField(fieldIds, resolvedQuery.getDateCondition());
         if (CollUtil.isEmpty(fieldIds)) {
             return MapUtil.empty();
@@ -109,6 +111,20 @@ public class AtomicMetricQueryStrategy extends AbstractMetricQueryStrategy {
         for (MetricFilterItemDto filterNode : filterConfig.getFilter()) {
             if (filterNode != null && filterNode.getFieldId() != null) {
                 fieldIds.add(filterNode.getFieldId());
+            }
+        }
+    }
+
+    private void collectSortFields(List<Long> fieldIds, List<MetricSortDto> sorts) {
+        // 1. 未配置排序项时直接跳过。
+        if (CollUtil.isEmpty(sorts)) {
+            return;
+        }
+
+        // 2. 提取排序字段 ID，保证 ORDER BY 构造能拿到字段名。
+        for (MetricSortDto sort : sorts) {
+            if (sort != null && sort.getFieldId() != null) {
+                fieldIds.add(sort.getFieldId());
             }
         }
     }

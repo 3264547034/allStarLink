@@ -5,17 +5,15 @@ const routes = [
   {
     path: '/',
     name: 'home',
-    component: HomeView
+    component: HomeView,
+    meta: {
+      fullWidth: true
+    }
   },
   {
     path: '/nodes',
     name: 'nodes',
     component: () => import('../views/NodesView.vue')
-  },
-  {
-    path: '/stats',
-    name: 'stats',
-    component: () => import('../views/StatsView.vue')
   },
   {
     path: '/metrics',
@@ -71,6 +69,14 @@ const routes = [
         }
       }
     ]
+  },
+  {
+    path: '/data-dashboard',
+    name: 'data-dashboard',
+    component: () => import('../views/metrics/MetricDashboardView.vue'),
+    meta: {
+      fullWidth: true
+    }
   },
   {
     path: '/meta',

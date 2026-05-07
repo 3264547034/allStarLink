@@ -141,7 +141,7 @@
           </div>
         </div>
 
-        <div v-if="showConditionConfig" class="form-section">
+        <div v-if="showFilterConfig" class="form-section">
           <div class="section-head">
             <h3>过滤配置</h3>
           </div>
@@ -174,7 +174,7 @@
               </el-select>
 
               <div class="filter-value-shell">
-                <template v-if="filterItem.opt === 'IS_NULL'">
+                <template v-if="filterItem.opt === 'IS_NULL' || filterItem.opt === 'IS_NOT_NULL'">
                   <span class="empty-value-text">无需填写值</span>
                 </template>
 
@@ -237,7 +237,7 @@
           </div>
         </div>
 
-        <div v-if="showConditionConfig" class="form-section">
+        <div v-if="showDateConditionConfig" class="form-section">
           <div class="section-head">
             <h3>时间范围</h3>
           </div>
@@ -367,7 +367,8 @@ const createEmptyForm = () => ({
 
 const form = reactive(createEmptyForm())
 
-const showConditionConfig = computed(() => form.type === 'ATOMIC_METRICS' || form.type === 'DERIVED_METRICS')
+const showFilterConfig = computed(() => form.type === 'ATOMIC_METRICS' || form.type === 'DERIVED_METRICS')
+const showDateConditionConfig = computed(() => form.type === 'DERIVED_METRICS')
 
 const conditionFieldOptions = computed(() => fieldOptions.value)
 const dateFieldOptions = computed(() => fieldOptions.value.filter((item) => item.dataType === 'DATETIME'))
@@ -538,7 +539,9 @@ const handleSubmit = async () => {
       parentIds: [],
       measureType: form.measureType,
       expression: '',
-      sqlConf: null
+      sqlConf: null,
+      dateCondition: null,
+      hasDateCondition: false
     }
   } else if (form.type === 'DERIVED_METRICS') {
     if (!form.derivedParentMetricId || !selectedParentMetric.value) {
@@ -637,7 +640,7 @@ const goBack = () => {
   display: grid;
   gap: 20px;
   padding: 24px;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(15, 23, 42, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 24px;
   box-shadow: var(--shadow-md);
@@ -652,7 +655,7 @@ const goBack = () => {
   padding: 18px;
   border: 1px solid var(--border-secondary);
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.85) 0%, rgba(255, 255, 255, 1) 100%);
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.82) 0%, rgba(15, 23, 42, 0.96) 100%);
 }
 
 .section-head {
