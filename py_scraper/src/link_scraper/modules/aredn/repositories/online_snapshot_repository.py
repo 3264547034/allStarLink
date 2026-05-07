@@ -162,17 +162,10 @@ class ArednOnlineSnapshotRepository:
             batch = dim_params[i:i + self.BATCH_SIZE]
             await self.mysql_manager.execute_many(self._DIM_UPSERT_SQL, batch)
         logger.info(
-            "aredn.online_snapshot: 持久化完成 ODS->CK count=1 details=%s DIM->MySQL dim=%s",
+            "aredn.online_snapshot: 持久化完成 ODS->MySQL count=1 details=%s DIM->MySQL dim=%s",
             len(detail_records),
             len(dim_records),
         )
-
-    async def replace_graph_snapshot(
-        self,
-        node_records: list[ArednGraphNodeRecord],
-        link_records: list[ArednGraphLinkRecord],
-    ) -> None:
-        await self.persist_graph_snapshot(node_records, link_records)
 
     async def persist_graph_snapshot(
         self,

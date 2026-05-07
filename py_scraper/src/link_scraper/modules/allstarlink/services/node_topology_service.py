@@ -99,6 +99,7 @@ def build_node_topology_runtime(context: AppContext) -> NodeTopologyRuntime:
             graph_sync_service=graph_sync_service,
             worker_name=f"worker-{index + 1}",
             request_coordinator=request_coordinator,
+            batch_manager=context.batch_manager,
         )
         for index in range(3)
     ]

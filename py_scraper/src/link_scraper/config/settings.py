@@ -265,7 +265,7 @@ class Settings:
                     asl_online_count_url="https://www.allstarlink.org/starwars.php?total=1&1773825672828",
                 ),
                 network=NetworkRuntimeConfig(
-                    rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "40")),
+                    rate_limit=int(os.getenv("ALLSTARLINK_RATE_LIMIT", "20")),
                     rate_limit_window=int(os.getenv("ALLSTARLINK_RATE_LIMIT_WINDOW", "60")),
                     max_retries=int(os.getenv("ALLSTARLINK_MAX_RETRIES", os.getenv("MAX_RETRIES", "3"))),
                     retry_backoff=int(
@@ -274,8 +274,8 @@ class Settings:
                     cooldown_429=int(
                         os.getenv("ALLSTARLINK_COOLDOWN_429", os.getenv("COOLDOWN_429", "30"))
                     ),
-                    request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "1.3")),
-                    request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "1.5")),
+                    request_delay_min=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MIN", "3.0")),
+                    request_delay_max=float(os.getenv("ALLSTARLINK_REQUEST_DELAY_MAX", "3.5")),
                     request_timeout_seconds=float(
                         os.getenv(
                             "ALLSTARLINK_REQUEST_TIMEOUT_SECONDS",

@@ -123,7 +123,23 @@ class DimNodeRecord:
     current_link_count: Optional[int]
 
     def validate(self) -> bool:
-        return bool(self.node_id and -90 <= self.lat <= 90 and -180 <= self.lon <= 180)
+        """校验 DimNodeRecord 的必要字段。
+
+        Returns:
+            bool: 校验通过返回 True，否则返回 False
+
+        校验规则：
+            1. node_id 必须存在且非空
+            2. callsign 必须存在且非空（防止写入 callsign=NULL 的脏数据）
+            3. 经纬度必须在有效范围内
+        """
+        if not self.node_id:
+            return False
+        if not self.callsign or not str(self.callsign).strip():
+            return False
+        if not (-90 <= self.lat <= 90 and -180 <= self.lon <= 180):
+            return False
+        return True
 
 
 @dataclass

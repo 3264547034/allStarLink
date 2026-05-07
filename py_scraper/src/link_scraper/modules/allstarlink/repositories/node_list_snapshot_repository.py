@@ -186,6 +186,72 @@ class NodeListSnapshotRepository:
 
     # ── dim merge/upsert ──────────────────────────────────────────
 
+    async def batch_upsert_online_list_nodes(
+        self,
+        items: list[NodeOnlineListItem],
+        last_seen: datetime,
+    ) -> None:
+        """/* 从 online_list 批量 upsert 节点到 dim_asl_node_detail
+
+        策略：
+        - INSERT（新节点）：插入 online_list 的所有字段
+        - UPDATE（已存在节点）：只更新连接状态字段，避免覆盖 detail 接口的完整数据
+
+        Args:
+            items: online_list 节点列表
+            last_seen: 最后在线时间
+        */"""
+        if not items:
+            return
+
+        # /* 1. 构建 SQL：INSERT 包含所有字段，UPDATE 只更新连接状态 */
+        sql = """
+            INSERT INTO dim_asl_node_detail
+                (node_id, node_type, callsign, frequency, tone, site_name, affiliation,
+                 latitude, longitude, country, continent, city, location_desc,
+                 current_link_count, last_seen, is_active)
+            VALUES
+                (:node_id, :node_type, :callsign, :frequency, :tone, :site_name, :affiliation,
+                 :latitude, :longitude, :country, :continent, :city, :location_desc,
+                 :current_link_count, :last_seen, :is_active)
+            ON DUPLICATE KEY UPDATE
+                current_link_count = VALUES(current_link_count),
+                last_seen = VALUES(last_seen),
+                is_active = VALUES(is_active)
+        """
+
+        params_list = []
+        for item in items:
+            params = {
+                "node_id": int(item.node_id),
+                "node_type": "allstarlink",
+                "callsign": item.callsign if item.callsign else None,
+                "frequency": item.frequency if item.frequency else None,
+                "tone": item.tone if item.tone else None,
+                "site_name": item.site_name if item.site_name else None,
+                "affiliation": item.affiliation if item.affiliation else None,
+                "latitude": item.latitude,
+                "longitude": item.longitude,
+                "country": item.geo_country_code if item.geo_country_code else item.country,
+                "continent": item.continent if item.continent else None,
+                "city": item.city if item.city else None,
+                "location_desc": item.location if item.location else None,
+                "current_link_count": int(item.connections or 0),
+                "last_seen": last_seen,
+                "is_active": 1,
+            }
+            params_list.append(params)
+
+        # /* 2. 批量执行 */
+        for i in range(0, len(params_list), self.BATCH_SIZE):
+            batch = params_list[i:i + self.BATCH_SIZE]
+            await self.mysql_manager.execute_many(sql, batch)
+
+        logger.info(
+            "node_list_snapshot: dim_asl_node_detail upsert from online_list total=%s",
+            len(params_list),
+        )
+
     async def batch_update_link_status_only(self, updates: dict[int, dict]) -> None:
         """/* 只更新连接状态字段，不覆盖其他字段 */
 

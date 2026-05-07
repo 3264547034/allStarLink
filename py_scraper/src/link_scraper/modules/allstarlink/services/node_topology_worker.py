@@ -97,6 +97,7 @@ class NodeTopologyWorker:
         graph_sync_service=None,
         worker_name: str = "worker-1",
         request_coordinator: NodeTopologyRequestCoordinator | None = None,
+        batch_manager=None,
     ) -> None:
         self.redis_queue = redis_queue
         self.network_config = network_config
@@ -110,6 +111,7 @@ class NodeTopologyWorker:
         self.graph_sync_service = graph_sync_service
         self.worker_name = worker_name
         self.request_coordinator = request_coordinator
+        self.batch_manager = batch_manager
         self.current_batch_no: Optional[str] = None
         self._success_marked_batch_no: Optional[str] = None
 
@@ -174,11 +176,22 @@ class NodeTopologyWorker:
             await self._delete_offline_node(data)
             return
 
+        # 1. 确保 batch_no 已同步，避免写入 NULL
+        if not self.current_batch_no:
+            await self._sync_batch_no_from_summary()
+            if not self.current_batch_no:
+                node_id = self._get_node_id(data)
+                logger.warning(
+                    "node_topology: %s 当前批次号为空，跳过节点详情处理 node_id=%s",
+                    self.worker_name,
+                    node_id,
+                )
+                return
 
+        # 2. 解析节点详情并写入数据库
         bundle = await self.parse_service.parse_node_detail(data, self.current_batch_no)
         if not bundle:
             return
-
 
         await self.sync_service.sync_bundle(bundle)
         await self.ods_service.write_bundle(bundle)
@@ -224,15 +237,44 @@ class NodeTopologyWorker:
             logger.info("node_topology: 当前批次已全部完成，摘要状态更新为 success batch_no=%s", self.current_batch_no)
 
     async def _sync_batch_no_from_summary(self) -> None:
-        if not self.snapshot_repository:
-            return
+        """从快照摘要同步批次号，失败时回退到 BatchManager。
 
-        summary = await self.snapshot_repository.get_last_summary()
-        if not summary or summary.status != "running" or not summary.batch_no:
-            return
+        同步策略：
+            1. 优先从快照摘要（Redis key: allstarlink:node_list_snapshot:last_summary）读取
+            2. 如果快照摘要不可用，回退到 BatchManager 获取当前小时批次号
+            3. 确保 worker 始终有有效的批次号可用
+        """
+        # 1. 尝试从快照摘要获取批次号
+        if self.snapshot_repository:
+            summary = await self.snapshot_repository.get_last_summary()
+            if summary and summary.status == "running" and summary.batch_no:
+                if summary.batch_no != self.current_batch_no:
+                    self.set_batch_no(summary.batch_no)
+                    logger.info(
+                        "node_topology: %s 从快照摘要同步批次号成功 batch_no=%s",
+                        self.worker_name,
+                        summary.batch_no,
+                    )
+                return
 
-        if summary.batch_no != self.current_batch_no:
-            self.set_batch_no(summary.batch_no)
+        # 2. 回退到 BatchManager 获取当前小时批次号
+        if self.batch_manager and not self.current_batch_no:
+            try:
+                batch_no = await self.batch_manager.get_or_create_current_hour_batch_no()
+                if batch_no:
+                    self.set_batch_no(batch_no)
+                    logger.info(
+                        "node_topology: %s 从 BatchManager 获取批次号成功 batch_no=%s",
+                        self.worker_name,
+                        batch_no,
+                    )
+            except Exception as exc:
+                logger.error(
+                    "node_topology: %s 从 BatchManager 获取批次号失败: %s",
+                    self.worker_name,
+                    exc,
+                    exc_info=True,
+                )
 
     @staticmethod
     def _get_stats(data: Dict[str, Any] | AslNodeDetailsPayload) -> Dict[str, Any]:

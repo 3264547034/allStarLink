@@ -105,26 +105,46 @@ class NodeListSnapshotService:
         return snapshot
 
     async def _batch_update_link_status(self, nodes: list[dict]) -> None:
-        """批量更新 dim_asl_node_detail 的连接数、最后在线时间和活跃状态（CK 预读合并）。"""
+        """批量更新 dim_asl_node_detail 的连接数、最后在线时间和活跃状态。
+
+        对于新节点，会插入 online_list 中的完整基本信息（callsign, site_name 等）。
+        对于已存在节点，只更新连接状态字段，避免覆盖 detail 接口的完整数据。
+        """
         if not nodes:
             return
 
+        # 1. 构建 NodeOnlineListItem 对象（复用已有的构建逻辑）
+        batch_no = await self.context.batch_manager.get_or_create_current_hour_batch_no()
         now = datetime.now()
-        total_batches = (len(nodes) + self.BATCH_SIZE - 1) // self.BATCH_SIZE
-        for index in range(0, len(nodes), self.BATCH_SIZE):
-            batch = nodes[index:index + self.BATCH_SIZE]
+        items = [
+            NodeOnlineListItem(
+                node_id=node["node_id"],
+                batch_no=batch_no,
+                callsign=node.get("callsign", ""),
+                frequency=node.get("frequency", ""),
+                tone=node.get("tone", ""),
+                location=node.get("location", ""),
+                country=node.get("country", ""),
+                site_name=node.get("site_name", ""),
+                affiliation=node.get("affiliation", ""),
+                connections=node.get("link_count", 0),
+                latitude=node.get("latitude"),
+                longitude=node.get("longitude"),
+                geo_country_code=node.get("geo_country_code", ""),
+                continent=node.get("continent", ""),
+                city=node.get("city", ""),
+            )
+            for node in nodes
+        ]
+
+        # 2. 批量 upsert
+        total_batches = (len(items) + self.BATCH_SIZE - 1) // self.BATCH_SIZE
+        for index in range(0, len(items), self.BATCH_SIZE):
+            batch = items[index:index + self.BATCH_SIZE]
             batch_num = index // self.BATCH_SIZE + 1
-            updates = {
-                int(node["node_id"]): {
-                    "current_link_count": int(node.get("link_count", 0) or 0),
-                    "last_seen": now,
-                    "is_active": 1,
-                }
-                for node in batch
-            }
-            await self.repository.batch_merge_dim_asl(updates)
+            await self.repository.batch_upsert_online_list_nodes(batch, now)
             logger.info(
-                "node_list_snapshot: dim_asl_node_detail link_status updated batch=%s/%s size=%s",
+                "node_list_snapshot: dim_asl_node_detail upsert from online_list batch=%s/%s size=%s",
                 batch_num,
                 total_batches,
                 len(batch),

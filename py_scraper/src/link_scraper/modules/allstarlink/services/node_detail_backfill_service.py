@@ -13,6 +13,7 @@ from ..repositories.node_detail_backfill_repository import (
     NodeDetailBackfillRepository,
     NodeDetailBackfillSummary,
 )
+from ..source.exceptions import NodeForbiddenException, NodeNotFoundException
 
 logger = logging.getLogger(__name__)
 
@@ -160,10 +161,22 @@ class NodeDetailBackfillService:
             if self._round_state is not None:
                 self._round_state.success_count += 1
             logger.info("node_detail_backfill: 节点消费成功 node_id=%s", node_id)
+
+        # 1. 捕获 404/403 异常，直接丢弃节点，不重新入队
+        except (NodeNotFoundException, NodeForbiddenException) as exc:
+            if self._round_state is not None:
+                self._round_state.failed_count += 1
+            logger.warning(
+                "node_detail_backfill: 节点不存在或禁止访问，已丢弃 node_id=%s error=%s",
+                node_id,
+                exc,
+            )
+            # 不重新入队，直接丢弃
+
+        # 2. 其他异常重新放回队尾，避免节点丢失
         except Exception as exc:
-            # 1. 失败节点必须重新放回队尾，避免节点丢失。
-            # 2. 失败日志单独打印，便于后续排查接口异常或脏数据。
-            # 3. 命中 429 时，client 内部会按现有 ASL 机制冷却 30 秒后返回。
+            # 失败节点重新放回队尾，避免节点丢失。
+            # 命中 429 时，client 内部会按现有 ASL 机制冷却 30 秒后返回。
             requeued = await self.queue.requeue_to_tail(node_id)
             if self._round_state is not None:
                 self._round_state.failed_count += 1

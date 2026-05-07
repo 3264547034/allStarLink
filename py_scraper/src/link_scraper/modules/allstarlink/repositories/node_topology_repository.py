@@ -287,7 +287,7 @@ class NodeTopologyDimNodeRepository:
 
     DIM_TABLE = "dim_asl_node_detail"
 
-    # MySQL dim_asl_node_detail UPSERT 列（不含 last_info_sync_time，MySQL 无该列）
+    # MySQL dim_asl_node_detail UPSERT 列（包含 last_info_sync_time）
     DIM_COLUMNS = [
         "node_id", "node_type", "callsign", "frequency", "tone", "owner",
         "affiliation", "site_name", "features", "affiliation_type",
@@ -300,6 +300,7 @@ class NodeTopologyDimNodeRepository:
         "access_telephoneportal", "access_functionlist",
         "access_reverseautopatch", "seqno", "timeout", "apprptuptime",
         "totalexecdcommands", "max_uptime", "current_link_count", "city",
+        "last_info_sync_time",
     ]
 
     def __init__(self, mysql_manager: "RelationalStorageManager") -> None:
@@ -363,11 +364,22 @@ class NodeTopologyDimNodeRepository:
             "totalexecdcommands": node.totalexecdcommands if node.totalexecdcommands is not None else 0,
             "max_uptime": 0,
             "current_link_count": node.current_link_count if update_current_link_count else 0,
+            "last_info_sync_time": datetime.now() if update_current_link_count else None,
         }
 
         cols = ", ".join(self.DIM_COLUMNS)
         placeholders = ", ".join(f":{col}" for col in self.DIM_COLUMNS)
-        update_cols_str = ", ".join(f"{col}=VALUES({col})" for col in self.DIM_COLUMNS)
+
+        # 构建 UPDATE 子句：连接节点更新时，last_info_sync_time 保留原值
+        update_parts = []
+        for col in self.DIM_COLUMNS:
+            if col == "last_info_sync_time" and not update_current_link_count:
+                # 连接节点更新时，保留原有的 last_info_sync_time
+                update_parts.append(f"{col}=COALESCE(VALUES({col}), {col})")
+            else:
+                update_parts.append(f"{col}=VALUES({col})")
+        update_cols_str = ", ".join(update_parts)
+
         sql = (
             f"INSERT INTO {self.DIM_TABLE} ({cols}) "
             f"VALUES ({placeholders}) "
@@ -520,15 +532,26 @@ class NodeTopologyRepositories:
             )
 
     async def upsert_dim_nodes(self, bundle: CanonicalNodeBundle) -> None:
+        """更新维表节点信息。
+
+        策略：
+        1. 主节点（primary_node）：完整更新所有字段
+        2. 连接节点（linked_nodes）：不更新 dim 表，避免不完整数据污染现有记录
+
+        原因：
+        - 连接节点的数据来源于连接列表，只有基础信息（node_id, callsign 等）
+        - 大部分字段（frequency, owner, site_name, lat, lon, country, city 等）为 None 或默认值
+        - 使用 ON DUPLICATE KEY UPDATE 会用 None/0.0 覆盖数据库中的现有值
+        - 导致数据污染：callsign 变为 NULL，坐标变为 0.0，地理信息丢失
+
+        Args:
+            bundle: 节点详情聚合对象
+        """
+        # 只更新主节点
         await self.dim_node.update_node(DimNodeMapper.map_node(bundle.primary_node))
-        for linked_node in bundle.linked_nodes:
-            # 非数字 node_id 说明不是 ASL 节点，跳过 dim 表写入
-            if not linked_node.node_id or not linked_node.node_id.isdigit():
-                continue
-            await self.dim_node.update_node(
-                DimNodeMapper.map_node(linked_node),
-                update_current_link_count=False,
-            )
+
+        # ✅ 连接节点不更新 dim 表，避免数据污染
+        # 连接节点的信息会在其作为主节点被抓取时完整更新
 
     async def write_ods_snapshot(self, bundle: CanonicalNodeBundle) -> None:
         await self.ods.insert_detail(OdsMapper.map_bundle(bundle))
