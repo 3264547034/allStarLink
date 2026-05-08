@@ -252,6 +252,28 @@ class NodeListSnapshotRepository:
             len(params_list),
         )
 
+    async def mark_nodes_offline_except(self, online_node_ids: list[int]) -> None:
+        """将不在本轮在线列表中的活跃节点标记为离线。"""
+        if not online_node_ids:
+            return
+
+        placeholders = ", ".join(f":nid_{i}" for i in range(len(online_node_ids)))
+        params = {f"nid_{i}": node_id for i, node_id in enumerate(online_node_ids)}
+        sql = f"""
+            UPDATE dim_asl_node_detail
+            SET is_active = 0,
+                current_link_count = 0
+            WHERE node_type = 'allstarlink'
+              AND is_active = 1
+              AND node_id NOT IN ({placeholders})
+        """
+        await self.mysql_manager.execute_statement(sql, params)
+        logger.info(
+            "node_list_snapshot: dim_asl_node_detail offline marked online_nodes=%s",
+            len(online_node_ids),
+        )
+        return
+
     async def batch_update_link_status_only(self, updates: dict[int, dict]) -> None:
         """/* 只更新连接状态字段，不覆盖其他字段 */
 
