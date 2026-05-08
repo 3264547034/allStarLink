@@ -84,6 +84,7 @@ class NodeListSnapshotService:
         await self.repository.save(snapshot)
 
         await self._batch_update_link_status(nodes)
+        await self._mark_offline_nodes(nodes)
         await self._refresh_topology_queue(nodes)
 
         if items:
@@ -149,6 +150,19 @@ class NodeListSnapshotService:
                 total_batches,
                 len(batch),
             )
+
+    async def _mark_offline_nodes(self, nodes: list[dict]) -> None:
+        """将本轮在线列表外的节点标记为离线。"""
+        online_node_ids = sorted({int(node["node_id"]) for node in nodes if node.get("node_id") is not None})
+        if not online_node_ids:
+            logger.warning("node_list_snapshot: 在线列表解析结果为空，跳过 dim_asl_node_detail 离线归并")
+            return
+
+        await self.repository.mark_nodes_offline_except(online_node_ids)
+        logger.info(
+            "node_list_snapshot: dim_asl_node_detail offline merge completed online_nodes=%s",
+            len(online_node_ids),
+        )
 
     async def _refresh_topology_queue(self, nodes: list[dict]) -> None:
         valid_nodes = [
