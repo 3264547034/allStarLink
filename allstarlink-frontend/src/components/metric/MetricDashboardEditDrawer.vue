@@ -460,7 +460,7 @@ watch(() => props.visible, (val) => {
   justify-content: flex-end;
   gap: 12px;
   padding: 12px 16px;
-  border-top: 1px solid var(--border-secondary, #e8e8e8);
+  border-top: 1px solid var(--border-secondary, #FFFFCC);
 }
 
 .dirty-hint {

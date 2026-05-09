@@ -282,7 +282,7 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
     updateWidgetLayout(layoutItems = []) {
       const nextById = new Map(layoutItems.map(item => [String(item.i), item]))
       let changed = false
-      this.widgets = this.widgets.map(widget => {
+      const nextWidgets = this.widgets.map(widget => {
         const next = nextById.get(String(widget.id))
         if (!next) return widget
         const x = Number(next.x)
@@ -291,10 +291,12 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         const h = Number(next.h)
         if (widget.x !== x || widget.y !== y || widget.w !== w || widget.h !== h) {
           changed = true
+          return { ...widget, x, y, w, h }
         }
-        return { ...widget, x, y, w, h }
+        return widget
       })
       if (changed) {
+        this.widgets = nextWidgets
         this.layoutDirty = true
       }
     },
