@@ -39,9 +39,7 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
 <style scoped>
 .app-shell {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top left, rgba(37, 99, 235, 0.08), transparent 28%),
-    linear-gradient(180deg, #000000 0%, #000000 100%);
+  background: #ffffff;
 }
 
 .app-header {
@@ -53,9 +51,9 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
   justify-content: space-between;
   gap: 24px;
   padding: 14px 24px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(18px);
+  border-bottom: 1px solid #e8e8e8;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 .brand-block {
@@ -72,8 +70,8 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
   width: 42px;
   height: 42px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #1e293b 0%, #2563eb 100%);
-  color: #eff6ff;
+  background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -85,13 +83,13 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
 }
 
 .brand-copy strong {
-  color: var(--text-primary);
+  color: #1f1f1f;
   font-size: 16px;
   font-weight: 700;
 }
 
 .brand-copy span {
-  color: var(--text-secondary);
+  color: #595959;
   font-size: 12px;
 }
 
@@ -105,19 +103,19 @@ const isFluidLayout = computed(() => route.matched.some((item) => item.meta?.ful
 .top-nav a {
   padding: 10px 14px;
   border-radius: 12px;
-  color: var(--text-secondary);
+  color: #595959;
   text-decoration: none;
   transition: all var(--duration-normal);
 }
 
 .top-nav a:hover {
-  background: rgba(37, 99, 235, 0.08);
-  color: var(--text-primary);
+  background: #f5f5f5;
+  color: #1f1f1f;
 }
 
 .top-nav a.active {
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.28) 0%, rgba(96, 165, 250, 0.32) 100%);
-  color: #bfdbfe;
+  background: #e6f4ff;
+  color: #2563eb;
   font-weight: 600;
 }
 
