@@ -232,9 +232,9 @@ class NodeListSnapshotRepository:
                 "affiliation": item.affiliation if item.affiliation else None,
                 "latitude": item.latitude,
                 "longitude": item.longitude,
-                "country": item.geo_country_code if item.geo_country_code else item.country,
-                "continent": item.continent if item.continent else None,
-                "city": item.city if item.city else None,
+                "country": self._empty_to_none(item.geo_country_code) or self._empty_to_none(item.country),
+                "continent": self._empty_to_none(item.continent),
+                "city": self._empty_to_none(item.city),
                 "location_desc": item.location if item.location else None,
                 "current_link_count": int(item.connections or 0),
                 "last_seen": last_seen,
@@ -346,9 +346,9 @@ class NodeListSnapshotRepository:
                 "node_type": "allstarlink",
                 "latitude": field_updates.get("latitude"),
                 "longitude": field_updates.get("longitude"),
-                "country": field_updates.get("country"),
-                "continent": field_updates.get("continent"),
-                "city": field_updates.get("city"),
+                "country": self._empty_to_none(field_updates.get("country")),
+                "continent": self._empty_to_none(field_updates.get("continent")),
+                "city": self._empty_to_none(field_updates.get("city")),
             }
             params_list.append(params)
 
@@ -407,6 +407,15 @@ class NodeListSnapshotRepository:
             for item in items
         }
         await self.batch_update_geo_only(updates)
+
+    @staticmethod
+    def _empty_to_none(value):
+        """将空白文本归一化为 None。"""
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     async def upsert_online_list_stubs(self, items: list[NodeOnlineListItem]) -> None:
         """由 graph sync 调用：将拓扑中发现的关联节点以 stub 形式写入 online_list。"""

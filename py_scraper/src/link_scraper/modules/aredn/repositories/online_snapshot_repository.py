@@ -161,10 +161,31 @@ class ArednOnlineSnapshotRepository:
         for i in range(0, len(dim_params), self.BATCH_SIZE):
             batch = dim_params[i:i + self.BATCH_SIZE]
             await self.mysql_manager.execute_many(self._DIM_UPSERT_SQL, batch)
+        if dim_params:
+            await self.mark_nodes_offline_except([str(params["name"]) for params in dim_params])
         logger.info(
             "aredn.online_snapshot: 持久化完成 ODS->MySQL count=1 details=%s DIM->MySQL dim=%s",
             len(detail_records),
             len(dim_records),
+        )
+
+    async def mark_nodes_offline_except(self, online_names: list[str]) -> None:
+        """将不在本轮在线快照中的 AREDN 节点标记为离线。"""
+        if not online_names:
+            return
+
+        placeholders = ", ".join(f":name_{i}" for i in range(len(online_names)))
+        params = {f"name_{i}": name for i, name in enumerate(online_names)}
+        sql = f"""
+            UPDATE dim_aredn_node_detail
+            SET online = 0
+            WHERE online = 1
+              AND name NOT IN ({placeholders})
+        """
+        await self.mysql_manager.execute_statement(sql, params)
+        logger.info(
+            "aredn.online_snapshot: dim_aredn_node_detail offline marked online_nodes=%s",
+            len(online_names),
         )
 
     async def persist_graph_snapshot(
