@@ -311,6 +311,67 @@
               placeholder="select 'North' as region, 1280 as metric_value"
             />
           </el-form-item>
+
+          <el-form-item>
+            <el-button
+              type="info"
+              :loading="previewLoading"
+              :disabled="!form.sqlSchemaId || !form.sqlText.trim()"
+              @click="handlePreview"
+            >
+              预览 SQL
+            </el-button>
+          </el-form-item>
+
+          <!-- 预览错误提示 -->
+          <div v-if="previewError" class="preview-error">
+            <el-alert type="error" :title="previewError" :closable="false" show-icon />
+          </div>
+
+          <!-- 预览结果 -->
+          <div v-if="previewResult && !previewError" class="preview-result">
+            <el-form-item label="字段映射">
+              <div class="section-label">指标值字段（必选）</div>
+              <el-select
+                v-model="selectedMetricField"
+                placeholder="选择一个数值字段作为指标值"
+                class="full-width"
+              >
+                <el-option
+                  v-for="col in numericColumns"
+                  :key="col.name"
+                  :label="`${col.name} (示例值: ${col.sampleValue ?? 'null'})`"
+                  :value="col.name"
+                />
+              </el-select>
+
+              <div class="section-label" style="margin-top: 12px;">维度字段（自动）</div>
+              <div class="dimension-tags">
+                <el-tag
+                  v-for="dim in autoDimensionFields"
+                  :key="dim.name"
+                  type="info"
+                  size="small"
+                  class="dimension-tag"
+                >
+                  {{ dim.name }}
+                </el-tag>
+                <span v-if="autoDimensionFields.length === 0" class="text-muted">无</span>
+              </div>
+            </el-form-item>
+
+            <el-form-item label="示例数据（前 10 条）">
+              <el-table :data="previewResult.sampleData" size="small" max-height="200" border stripe>
+                <el-table-column
+                  v-for="col in computedColumns"
+                  :key="col.name"
+                  :prop="col.name"
+                  :label="col.name"
+                  show-overflow-tooltip
+                />
+              </el-table>
+            </el-form-item>
+          </div>
         </div>
       </el-form>
 
@@ -327,7 +388,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listMetaFields, listMetaSchemas, listMetaTables } from '@/api/metaApi'
-import { createMetric, getMetricDetail, listMetrics } from '@/api/metricApi'
+import { createMetric, getMetricDetail, listMetrics, previewSql } from '@/api/metricApi'
 import {
   BOOLEAN_VALUE_OPTIONS,
   DATE_TYPE_OPTIONS,
@@ -348,6 +409,12 @@ const tableOptions = ref([])
 const fieldOptions = ref([])
 const atomicMetricOptions = ref([])
 const selectedParentMetric = ref(null)
+
+// SQL 预览相关状态
+const previewLoading = ref(false)
+const previewResult = ref(null)
+const previewError = ref('')
+const selectedMetricField = ref('')
 
 const createEmptyForm = () => ({
   nameZh: '',
@@ -383,6 +450,51 @@ const derivedSchemaLabel = computed(() => {
 
 const derivedTableLabel = computed(() => selectedParentMetric.value?.tableName || '')
 
+// 计算属性：预览结果中的列信息
+const computedColumns = computed(() => previewResult.value?.columns || [])
+
+// 计算属性：数值类型列（可作为指标字段）
+const numericColumns = computed(() => computedColumns.value.filter(c => c.numeric))
+
+// 计算属性：自动归类的维度字段
+const autoDimensionFields = computed(() =>
+  computedColumns.value.filter(c => c.name !== selectedMetricField.value)
+)
+
+// SQL 预览
+const handlePreview = async () => {
+  if (!form.sqlSchemaId || !form.sqlText.trim()) {
+    ElMessage.warning('请先选择数据源并填写 SQL')
+    return
+  }
+  previewLoading.value = true
+  previewError.value = ''
+  previewResult.value = null
+  selectedMetricField.value = ''
+  try {
+    const res = await previewSql({
+      schemaId: form.sqlSchemaId,
+      sql: form.sqlText.trim()
+    })
+    if (res.valid) {
+      previewResult.value = res
+      const numericCols = numericColumns.value
+      if (numericCols.length > 0) {
+        selectedMetricField.value = numericCols[0].name
+      }
+      ElMessage.success('SQL 预览成功')
+    } else {
+      previewError.value = res.errorMessage || 'SQL 执行失败'
+      previewResult.value = null
+    }
+  } catch (err) {
+    previewError.value = err.message || '预览请求失败'
+    previewResult.value = null
+  } finally {
+    previewLoading.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     booting.value = true
@@ -414,6 +526,10 @@ const handleTypeChange = () => {
   tableOptions.value = []
   fieldOptions.value = []
   selectedParentMetric.value = null
+  // 重置 SQL 预览状态
+  previewResult.value = null
+  previewError.value = ''
+  selectedMetricField.value = ''
   resetConditionConfig()
 }
 
@@ -567,6 +683,16 @@ const handleSubmit = async () => {
       return
     }
 
+    if (!previewResult.value) {
+      ElMessage.warning('请先点击「预览 SQL」按钮验证 SQL 并选择指标字段')
+      return
+    }
+
+    if (!selectedMetricField.value) {
+      ElMessage.warning('请从预览结果中选择一个指标值字段')
+      return
+    }
+
     payload = {
       ...buildCommonPayload(),
       type: form.type,
@@ -580,8 +706,8 @@ const handleSubmit = async () => {
       sqlConf: {
         sql: form.sqlText.trim(),
         conf: {
-          metric: 'metric_value',
-          dimensions: [],
+          metric: selectedMetricField.value,
+          dimensions: autoDimensionFields.value.map(d => d.name),
           timeField: ''
         }
       },
@@ -610,6 +736,38 @@ const goBack = () => {
 .create-page {
   display: grid;
   gap: 20px;
+}
+
+.preview-error {
+  margin-bottom: 12px;
+}
+
+.preview-result {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgba(30, 41, 59, 0.4);
+  border-radius: 8px;
+}
+
+.preview-result .section-label {
+  font-size: 14px;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.preview-result .dimension-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dimension-tag {
+  margin-bottom: 0;
+}
+
+.text-muted {
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .page-header {

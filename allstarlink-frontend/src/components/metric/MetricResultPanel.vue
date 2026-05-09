@@ -68,7 +68,13 @@
 
       <div v-else class="chart-mode">
         <div v-if="chartOption" class="chart-shell">
-          <v-chart class="chart-canvas" :option="chartOption" autoresize @click="handleChartClick" />
+          <v-chart
+            class="chart-canvas"
+            :option="chartOption"
+            autoresize
+            @click="handleChartClick"
+            @ready="c => $emit('chart-ready', c)"
+          />
         </div>
         <el-empty v-else :description="compact ? '无法渲染图表' : '当前图表缺少维度字段，无法完成渲染。'" />
       </div>
@@ -118,9 +124,9 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['drill'])
+const emit = defineEmits(['drill', 'chart-ready'])
 
-const chartPalette = ['#2563eb', '#0ea5e9', '#7c3aed', '#16a34a', '#ea580c', '#dc2626']
+const chartPalette = ['#dc2626', '#2563eb', '#94a3b8', '#16a34a', '#ea580c', '#7c3aed']
 
 const safeJsonParse = (value, fallbackValue) => {
   try {
@@ -188,7 +194,7 @@ const inferColumnsFromResult = () => {
   return Object.keys(rows[0]).map((key) => ({
     field: key,
     label: key,
-    align: key === 'metric_value' ? 'right' : 'left'
+    align: key === metricValueFieldName.value ? 'right' : 'left'
   }))
 }
 
@@ -200,7 +206,7 @@ const resolvedColumns = computed(() => {
       label: item.label || item.field,
       width: item.width,
       minWidth: item.minWidth,
-      align: item.align || (item.field === 'metric_value' ? 'right' : 'left'),
+      align: item.align || (item.field === metricValueFieldName.value ? 'right' : 'left'),
       sortable: Boolean(item.sortable),
       formatter: item.formatter || ''
     }))
@@ -213,10 +219,27 @@ const dimensionFieldMeta = computed(() => {
   if (!rows.length) {
     return []
   }
-  return Object.keys(rows[0]).filter((key) => key !== 'metric_value')
+  return Object.keys(rows[0]).filter((key) => key !== metricValueFieldName.value)
 })
 
 const isDrillableColumn = (field) => props.metric?.type !== 'SQL_METRICS' && dimensionFieldMeta.value.includes(field)
+
+/**
+ * 获取指标值字段名。
+ * 对于 SQL 指标，从 sqlConf.conf.metric 获取；
+ * 对于其他指标，默认使用 'metric_value'。
+ */
+const metricValueFieldName = computed(() => {
+  if (props.metric?.type === 'SQL_METRICS' && props.metric?.sqlConf) {
+    const conf = typeof props.metric.sqlConf === 'string'
+      ? JSON.parse(props.metric.sqlConf).conf
+      : props.metric.sqlConf.conf
+    if (conf?.metric) {
+      return conf.metric
+    }
+  }
+  return 'metric_value'
+})
 
 const formatCellValue = (value, formatter) => {
   if (formatter === 'number' && value != null && value !== '') {
@@ -230,10 +253,10 @@ const getSummaries = ({ columns, data }) => {
     if (index === 0) {
       return '汇总'
     }
-    if (column.property !== 'metric_value') {
+    if (column.property !== metricValueFieldName.value) {
       return '-'
     }
-    const total = data.reduce((sum, item) => sum + Number(item.metric_value || 0), 0)
+    const total = data.reduce((sum, item) => sum + Number(item[metricValueFieldName.value] || 0), 0)
     return total.toLocaleString('zh-CN')
   })
 }
@@ -248,7 +271,7 @@ const metricCards = computed(() => {
   if (!dimensionKeys.length) {
     return [{
       title: props.metric?.nameZh || '指标值',
-      value: formatCellValue(rows[0].metric_value, 'number'),
+      value: formatCellValue(rows[0][metricValueFieldName.value], 'number'),
       caption: '当前查询结果',
       drillPayload: null
     }]
@@ -260,7 +283,7 @@ const metricCards = computed(() => {
     const firstMeta = props.metric?.dimensionOptions?.find((item) => item.key === firstKey)
     return {
       title,
-      value: formatCellValue(row.metric_value, 'number'),
+      value: formatCellValue(row[metricValueFieldName.value], 'number'),
       caption: '点击可继续下钻',
       drillPayload: props.metric?.type === 'SQL_METRICS'
         ? null
@@ -279,7 +302,7 @@ const buildSeriesData = (rows, categoryField, seriesField, currentSeriesName) =>
   const categories = [...new Set(rows.map((row) => row[categoryField]))]
   return categories.map((category) => {
     const matchedRow = rows.find((row) => row[categoryField] === category && row[seriesField] === currentSeriesName)
-    return matchedRow ? matchedRow.metric_value : null
+    return matchedRow ? matchedRow[metricValueFieldName.value] : null
   })
 }
 
@@ -302,11 +325,11 @@ const chartOption = computed(() => {
     const pieData = seriesField
       ? rows.map((row) => ({
           name: `${row[categoryField]} / ${row[seriesField]}`,
-          value: row.metric_value
+          value: row[metricValueFieldName.value]
         }))
       : rows.map((row) => ({
           name: row[categoryField],
-          value: row.metric_value
+          value: row[metricValueFieldName.value]
         }))
 
     return {
@@ -347,7 +370,7 @@ const chartOption = computed(() => {
           type: echartsType,
           smooth: echartsType === 'line',
           symbolSize: echartsType === 'line' ? 8 : undefined,
-          data: rows.map((row) => row.metric_value),
+          data: rows.map((row) => row[metricValueFieldName.value]),
           lineStyle: echartsType === 'line' ? { color: chartPalette[0], width: 3 } : undefined,
           areaStyle: echartsType === 'line' ? { color: 'rgba(37, 99, 235, 0.12)' } : undefined,
           itemStyle: echartsType === 'bar' ? { color: chartPalette[0] } : undefined
