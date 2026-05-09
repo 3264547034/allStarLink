@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.allstarlink.dashboard.module.dashboard.dao.mapper.DashboardMapper">
+
+    <resultMap id="DashboardResultMap" type="com.allstarlink.dashboard.module.dashboard.model.entity.DashboardDO">
+        <id column="id" property="id"/>
+        <result column="title" property="title"/>
+        <result column="description" property="description"/>
+        <result column="dashbord_conf" property="dashbordConf"/>
+        <result column="default_flag" property="defaultFlag"/>
+        <result column="creator_id" property="creatorId"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="BaseColumnList">
+        id, title, description, dashbord_conf, default_flag, creator_id, create_time, update_time
+    </sql>
+
+    <select id="selectById" resultMap="DashboardResultMap">
+        select <include refid="BaseColumnList"/>
+        from data_dashbord
+        where id = #{id}
+        limit 1
+    </select>
+
+    <select id="countByRequest" resultType="long">
+        select count(1)
+        from data_dashbord
+        <where>
+            <if test="request.keyword != null and request.keyword != ''">
+                and lower(title) like concat('%', lower(#{request.keyword}), '%')
+            </if>
+        </where>
+    </select>
+
+    <select id="selectPageByRequest" resultMap="DashboardResultMap">
+        select <include refid="BaseColumnList"/>
+        from data_dashbord
+        <where>
+            <if test="request.keyword != null and request.keyword != ''">
+                and lower(title) like concat('%', lower(#{request.keyword}), '%')
+            </if>
+        </where>
+        order by update_time desc, id desc
+        limit #{request.pageSize} offset #{request.offset}
+    </select>
+
+    <select id="selectLatestOrderByUpdateTime" resultMap="DashboardResultMap">
+        select <include refid="BaseColumnList"/>
+        from data_dashbord
+        order by update_time desc
+        limit 1
+    </select>
+
+    <select id="selectByDefaultFlag" resultMap="DashboardResultMap">
+        select <include refid="BaseColumnList"/>
+        from data_dashbord
+        where default_flag = 1
+        limit 1
+    </select>
+
+    <insert id="insert" parameterType="com.allstarlink.dashboard.module.dashboard.model.entity.DashboardDO"
+            useGeneratedKeys="true" keyProperty="id">
+        insert into data_dashbord (title, description, dashbord_conf, default_flag, creator_id)
+        values (#{title}, #{description}, #{dashbordConf}, #{defaultFlag}, #{creatorId})
+    </insert>
+
+    <update id="updateById" parameterType="com.allstarlink.dashboard.module.dashboard.model.entity.DashboardDO">
+        update data_dashbord
+        set title = #{title},
+            description = #{description},
+            dashbord_conf = #{dashbordConf},
+            default_flag = #{defaultFlag},
+            creator_id = #{creatorId}
+        where id = #{id}
+    </update>
+
+    <update id="clearDefaultFlag">
+        update data_dashbord set default_flag = 0 where default_flag = 1
+    </update>
+
+    <delete id="deleteById">
+        delete from data_dashbord where id = #{id}
+    </delete>
+
+</mapper>

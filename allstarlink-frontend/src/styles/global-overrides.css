@@ -1,17 +1,15 @@
-/* 鍏ㄥ眬寮哄埗鏍峰紡瑕嗙洊 - 纭繚鏆楄壊涓婚瀹屾暣鎬?*/
+/* 全局样式覆盖 */
 
-/* 寮哄埗瑕嗙洊鎵€鏈夊彲鑳界殑鐧借壊鑳屾櫙鍜岄粦鑹叉枃瀛?*/
 * {
-  /* 绉婚櫎浠讳綍鍙兘鐨勭櫧鑹茶儗鏅?*/
   background-color: transparent !important;
 }
 
 html, body {
-  background-color: var(--bg-primary) !important;
-  color: var(--text-primary) !important;
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
 }
 
-/* 寮哄埗瑕嗙洊鎵€鏈夊彲鑳藉嚭鐜扮櫧鑹茬殑 Element Plus 缁勪欢 */
+/* Element Plus 下拉/弹层白色主题 */
 .el-popper,
 .el-tooltip__popper,
 .el-popover,
@@ -22,12 +20,12 @@ html, body {
 .el-date-picker,
 .el-time-picker,
 .el-picker-panel {
-  background-color: var(--bg-card) !important;
-  border-color: var(--border-primary) !important;
-  color: var(--text-primary) !important;
+  background-color: #ffffff !important;
+  border-color: #e8e8e8 !important;
+  color: #1f1f1f !important;
 }
 
-/* 琛ㄦ牸鐩稿叧鐨勫己鍒惰鐩?*/
+/* 表格 */
 table,
 thead,
 tbody,
@@ -37,45 +35,40 @@ td {
   background-color: transparent !important;
 }
 
-/* 鐗瑰埆閽堝琛ㄦ牸鏍囬鐨勮鐩?*/
 .el-table th,
 .el-table thead th,
 .el-table .el-table__header-wrapper th,
 th.el-table__cell,
 .el-table__header th.el-table__cell {
-  background-color: var(--surface-primary) !important;
-  color: var(--text-primary) !important;
-  border-color: var(--border-primary) !important;
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
+  border-color: #e8e8e8 !important;
 }
 
-/* 琛ㄦ牸鍐呭鐨勫己鍒惰鐩?*/
 .el-table td,
 .el-table tbody td,
 .el-table .el-table__body-wrapper td,
 td.el-table__cell,
 .el-table__body td.el-table__cell {
-  background-color: var(--bg-card) !important;
-  color: var(--text-primary) !important;
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
 }
 
-/* 绉婚櫎鎵€鏈夊彲鑳界殑鏂戦┈绾?*/
 .el-table--striped .el-table__body tr.el-table__row--striped td,
 .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell,
 tr.el-table__row--striped td,
 tr.el-table__row--striped td.el-table__cell {
-  background-color: var(--bg-card) !important;
+  background-color: #fafafa !important;
 }
 
-/* 鏂囨湰棰滆壊寮哄埗瑕嗙洊 */
 .el-table .cell,
 .el-table th .cell,
 .el-table td .cell,
 .el-table__header .cell,
 .el-table__body .cell {
-  color: var(--text-primary) !important;
+  color: #1f1f1f !important;
 }
 
-/* 纭繚琛ㄦ牸鍐呯殑閾炬帴鍜屾枃鏈兘鏄纭鑹?*/
 .el-table a,
 .el-table span,
 .el-table div,
@@ -85,89 +78,68 @@ tr.el-table__row--striped td.el-table__cell {
   color: inherit !important;
 }
 
-/* 琛ㄦ牸鎺掑簭鍥炬爣 */
 .el-table .caret-wrapper {
-  color: var(--text-secondary) !important;
+  color: #595959 !important;
 }
 
 .el-table .sort-caret.ascending,
 .el-table .sort-caret.descending {
-  border-bottom-color: var(--primary-color) !important;
-  border-top-color: var(--primary-color) !important;
+  border-bottom-color: #2563eb !important;
+  border-top-color: #2563eb !important;
 }
 
-/* 琛ㄦ牸灞曞紑鍥炬爣 */
 .el-table__expand-icon {
-  color: var(--text-primary) !important;
+  color: #1f1f1f !important;
   background-color: transparent !important;
 }
 
 .el-table__expand-icon:hover {
-  color: var(--primary-color) !important;
+  color: #2563eb !important;
 }
 
-/* 琛ㄦ牸閫変腑琛?*/
 .el-table__body tr.current-row > td {
-  background-color: rgba(37, 99, 235, 0.08) !important;
-  color: var(--text-primary) !important;
+  background-color: #e6f4ff !important;
+  color: #1f1f1f !important;
 }
 
-/* 琛ㄦ牸鍥哄畾鍒?*/
 .el-table__fixed,
 .el-table__fixed-right {
-  background-color: var(--bg-card) !important;
+  background-color: #ffffff !important;
 }
 
 .el-table__fixed-header-wrapper,
 .el-table__fixed-body-wrapper,
 .el-table__fixed-footer-wrapper {
-  background-color: var(--bg-card) !important;
+  background-color: #ffffff !important;
 }
 
 .el-table__fixed-header-wrapper table,
 .el-table__fixed-body-wrapper table,
 .el-table__fixed-footer-wrapper table {
-  background-color: var(--bg-card) !important;
+  background-color: #ffffff !important;
 }
 
-/* 寮哄埗瑕嗙洊鍙兘鐨勫唴鑱旀牱寮?*/
-[style*="background-color: #fff"],
-[style*="background-color: white"],
-[style*="background-color: rgb(255, 255, 255)"] {
-  background-color: var(--bg-card) !important;
-}
-
-[style*="color: #000"],
-[style*="color: black"],
-[style*="color: rgb(0, 0, 0)"] {
-  color: var(--text-primary) !important;
-}
-
-/* 纭繚鎵€鏈夎〃鏍煎厓绱犵殑杈规閮芥槸姝ｇ‘鐨勯鑹?*/
+/* 表格边框 */
 .el-table,
 .el-table tr,
 .el-table th,
 .el-table td {
-  border-color: var(--border-secondary) !important;
+  border-color: #e8e8e8 !important;
 }
 
-/* 琛ㄦ牸澶撮儴杈规鐗规畩澶勭悊 */
 .el-table th {
-  border-bottom-color: var(--primary-color) !important;
+  border-bottom-color: #2563eb !important;
   border-bottom-width: 2px !important;
 }
 
-/* 鏈€鍚庝竴琛岀殑杈规 */
 .el-table tbody tr:last-child td {
-  border-bottom: 1px solid var(--border-primary) !important;
+  border-bottom: 1px solid #e8e8e8 !important;
 }
 
-/* 琛ㄦ牸缁勪欢鐨勫姞杞界姸鎬?*/
 .el-table .el-loading-mask {
   background-color: rgba(255, 255, 255, 0.78) !important;
 }
 
-/* 琛ㄦ牸鐨勬粴鍔ㄦ潯鏍峰紡 */
 .el-table__body-wrapper::-webkit-scrollbar,
 .el-table__fixed-body-wrapper::-webkit-scrollbar,
 .el-table__fixed-right-patch::-webkit-scrollbar {
@@ -178,54 +150,50 @@ tr.el-table__row--striped td.el-table__cell {
 .el-table__body-wrapper::-webkit-scrollbar-track,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-track,
 .el-table__fixed-right-patch::-webkit-scrollbar-track {
-  background: var(--surface-secondary) !important;
-  border-radius: var(--radius-md) !important;
+  background: #f5f5f5 !important;
+  border-radius: 4px !important;
 }
 
 .el-table__body-wrapper::-webkit-scrollbar-thumb,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-thumb,
 .el-table__fixed-right-patch::-webkit-scrollbar-thumb {
-  background: var(--primary-color) !important;
-  border-radius: var(--radius-md) !important;
+  background: #2563eb !important;
+  border-radius: 4px !important;
 }
 
 .el-table__body-wrapper::-webkit-scrollbar-thumb:hover,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-thumb:hover,
 .el-table__fixed-right-patch::-webkit-scrollbar-thumb:hover {
-  background: var(--primary-light) !important;
+  background: #60a5fa !important;
 }
 
-/* 琛ㄦ牸鏃犳暟鎹椂鐨勬牱寮?*/
 .el-table__empty-block {
-  background-color: var(--bg-card) !important;
-  color: var(--text-secondary) !important;
+  background-color: #ffffff !important;
+  color: #595959 !important;
 }
 
-/* 纭繚鍒嗛〉缁勪欢涔熶娇鐢ㄦ纭殑棰滆壊 */
 .el-pagination {
   background-color: transparent !important;
 }
 
 .el-pagination .el-pagination__total,
 .el-pagination .el-pagination__jump {
-  color: var(--text-primary) !important;
+  color: #1f1f1f !important;
 }
 
-/* 琛ㄦ牸宸ュ叿鏍?*/
 .el-table__column-filter-trigger,
 .el-table__column-filter-trigger i {
-  color: var(--text-secondary) !important;
+  color: #595959 !important;
 }
 
 .el-table__column-filter-trigger:hover,
 .el-table__column-filter-trigger:hover i {
-  color: var(--primary-color) !important;
+  color: #2563eb !important;
 }
 
-/* 纭繚琛ㄦ牸鍐呯殑鑷畾涔夌粍浠朵篃浣跨敤姝ｇ‘棰滆壊 */
 .el-table .custom-tag,
 .el-table .status-tag,
 .el-table .node-status {
   color: inherit !important;
-  background-color: var(--surface-secondary) !important;
+  background-color: #f5f5f5 !important;
 }

@@ -39,18 +39,31 @@ public class JdbcQueryContextResolver {
      * @return 查询上下文
      */
     public JdbcQueryContext resolve(QueryRequest request) {
-        // 1. 先校验元数据源 ID 是否传入，并查询对应的元数据源配置。
         if (request == null || request.getSchemaId() == null) {
             throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "schemaId 不能为空");
         }
-        MetaSchemaDO schema = metaSchemaMapper.selectById(request.getSchemaId());
+        return resolveBySchemaId(request.getSchemaId());
+    }
+
+    /**
+     * 根据数据源 ID 解析查询上下文。
+     *
+     * @param schemaId 数据源 ID
+     * @return 查询上下文
+     */
+    public JdbcQueryContext resolveBySchemaId(Long schemaId) {
+        // 1. 先查询对应的元数据源配置。
+        if (schemaId == null) {
+            throw new BusinessException(JdbcQueryErrorCode.INVALID_REQUEST, "schemaId 不能为空");
+        }
+        MetaSchemaDO schema = metaSchemaMapper.selectById(schemaId);
         if (schema == null) {
-            throw new BusinessException(JdbcQueryErrorCode.DATA_SOURCE_NOT_FOUND, "未找到对应的数据源: " + request.getSchemaId());
+            throw new BusinessException(JdbcQueryErrorCode.DATA_SOURCE_NOT_FOUND, "未找到对应的数据源: " + schemaId);
         }
 
         // 2. 再校验数据源状态和引擎配置，并转换为查询专用 DTO，收敛持久化对象边界。
         if (schema.getStatus() == null || schema.getStatus().intValue() != 1) {
-            throw new BusinessException(JdbcQueryErrorCode.DATA_SOURCE_DISABLED, "数据源未启用: " + request.getSchemaId());
+            throw new BusinessException(JdbcQueryErrorCode.DATA_SOURCE_DISABLED, "数据源未启用: " + schemaId);
         }
         JdbcDataSourceMetaDto dataSourceMeta = buildDataSourceMeta(schema);
 

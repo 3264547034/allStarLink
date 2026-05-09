@@ -1,152 +1,129 @@
 <template>
   <section class="dashboard-page">
+    <!-- 页面头部 -->
     <header class="page-header">
-      <h2>数据看板</h2>
+      <div class="header-left">
+        <h2 class="page-title">
+          <span
+            v-if="!editingTitle"
+            class="title-text"
+            :title="store.currentDashboardTitle"
+            @dblclick="startEditTitle"
+          >{{ store.currentDashboardTitle }}</span>
+          <el-input
+            v-else
+            ref="titleInputRef"
+            v-model="editTitleValue"
+            size="default"
+            class="title-editor"
+            maxlength="100"
+            @blur="commitTitle"
+            @keydown.enter="commitTitle"
+            @keydown.escape="cancelEditTitle"
+          />
+        </h2>
+        <el-tag v-if="store.isDefault" type="warning" size="small" effect="plain">默认</el-tag>
+      </div>
       <div class="header-actions">
-        <el-button :loading="refreshingAll" @click="handleRefreshAll">全部刷新</el-button>
+        <el-tag v-if="store.layoutDirty" type="warning" size="small" effect="plain">
+          <el-icon><WarningFilled /></el-icon>
+          未保存
+        </el-tag>
+        <el-button :loading="refreshingAll" @click="handleRefreshAll">刷新数据</el-button>
+        <el-button type="primary" :loading="savingLayout" @click="handleSaveLayout">保存布局</el-button>
+        <el-button @click="openDashboardDrawer">
+          <el-icon><Edit /></el-icon>
+          编辑看板
+        </el-button>
       </div>
     </header>
 
-    <section class="dashboard-shell">
-      <aside class="palette-panel">
-        <div class="palette-head">
-          <h3>指标卡库</h3>
-          <el-tag type="info">{{ filteredCards.length }}</el-tag>
-        </div>
+    <!-- 看板画布 -->
+    <metric-dashboard-canvas
+      class="dashboard-main"
+      :widgets="store.widgets"
+      :columns="GRID_COLUMNS"
+      @drop-card="handleDropCard"
+      @layout-change="store.updateWidgetLayout"
+      @remove-widget="store.removeWidget"
+      @refresh-widget="store.refreshWidget"
+      @title-change="store.updateWidgetTitle"
+    />
 
-        <div class="palette-toolbar">
-          <el-input v-model="keyword" placeholder="搜索指标卡" clearable />
-        </div>
-
-        <div v-loading="libraryLoading" class="palette-list">
-          <button
-            v-for="card in filteredCards"
-            :key="card.id"
-            type="button"
-            class="palette-item"
-            draggable="true"
-            @dragstart="handleDragStart($event, card)"
-            @click="handleAddByClick(card)"
-          >
-            <div class="palette-title-row">
-              <strong>{{ card.nameZh || card.name }}</strong>
-              <el-tag size="small" :type="renderTypeTag(card.sourceConfig)">{{ renderTypeLabel(card.sourceConfig) }}</el-tag>
-            </div>
-          </button>
-
-          <el-empty v-if="!libraryLoading && filteredCards.length === 0" description="没有可用指标卡" />
-        </div>
-      </aside>
-
-      <metric-dashboard-canvas
-        class="dashboard-main"
-        :widgets="dashboardStore.widgets"
-        :columns="GRID_COLUMNS"
-        @drop-card="handleDropCard"
-        @layout-change="dashboardStore.updateWidgetLayout"
-        @remove-widget="dashboardStore.removeWidget"
-        @refresh-widget="dashboardStore.refreshWidget"
-      />
-    </section>
+    <!-- 左侧编辑抽屉 -->
+    <metric-dashboard-edit-drawer :visible="drawerVisible" @update:visible="drawerVisible = $event" />
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
+import { Edit, WarningFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MetricDashboardCanvas from '@/components/metric/MetricDashboardCanvas.vue'
-import { listMetricCards } from '@/api/metricApi'
+import MetricDashboardEditDrawer from '@/components/metric/MetricDashboardEditDrawer.vue'
 import { useMetricDashboardStore, GRID_COLUMNS } from '@/stores/metricDashboardStore'
-import { parseSourceConfig } from '@/utils/metricSourceConfig'
 
-const dashboardStore = useMetricDashboardStore()
+const store = useMetricDashboardStore()
 
-const libraryLoading = ref(false)
 const refreshingAll = ref(false)
-const keyword = ref('')
-const cardLibrary = ref([])
+const savingLayout = ref(false)
+const drawerVisible = ref(false)
+const editingTitle = ref(false)
+const editTitleValue = ref('')
+const titleInputRef = ref(null)
 
-const filteredCards = computed(() => {
-  const searchValue = keyword.value.trim().toLowerCase()
-  if (!searchValue) {
-    return cardLibrary.value
+const startEditTitle = async () => {
+  editTitleValue.value = store.currentDashboardTitle === '未命名看板' ? '' : store.currentDashboardTitle
+  editingTitle.value = true
+  await nextTick()
+  titleInputRef.value?.focus()
+  titleInputRef.value?.select()
+}
+
+const commitTitle = async () => {
+  const trimmed = editTitleValue.value.trim()
+  if (trimmed && store.currentDashboardId) {
+    await store.updateDashboardTitle(store.currentDashboardId, trimmed)
   }
-
-  return cardLibrary.value.filter((card) => {
-    return [card.nameZh, card.name, card.description].some((value) => String(value || '').toLowerCase().includes(searchValue))
-  })
-})
-
-const renderTypeLabel = (sourceConfig) => {
-  const renderType = parseSourceConfig(sourceConfig).renderType
-  return {
-    pivot: '表格',
-    line: '折线',
-    bar: '柱状',
-    pie: '饼图',
-    metric: '指标卡'
-  }[renderType] || '卡片'
+  editingTitle.value = false
 }
 
-const renderTypeTag = (sourceConfig) => {
-  const renderType = parseSourceConfig(sourceConfig).renderType
-  return {
-    pivot: 'info',
-    line: 'success',
-    bar: 'warning',
-    pie: 'danger',
-    metric: 'primary'
-  }[renderType] || 'info'
-}
-
-const fetchCardLibrary = async () => {
-  try {
-    libraryLoading.value = true
-    const response = await listMetricCards({
-      pageNo: 1,
-      pageSize: 500,
-      status: 1
-    })
-    cardLibrary.value = response.records || []
-  } finally {
-    libraryLoading.value = false
-  }
-}
-
-const resolveCardById = (metricCardId) => {
-  return cardLibrary.value.find((item) => Number(item.id) === Number(metricCardId))
-}
-
-const handleAddCard = async (card, placement = {}) => {
-  if (!card?.id) {
-    ElMessage.warning('未找到要添加的指标卡')
-    return
-  }
-  await dashboardStore.addWidgetFromCard(card, placement)
-  ElMessage.success(`已添加指标卡：${card.nameZh || card.name}`)
+const cancelEditTitle = () => {
+  editingTitle.value = false
 }
 
 const handleDropCard = async ({ metricCardId, x }) => {
-  const card = resolveCardById(metricCardId)
-  await handleAddCard(card, { x })
+  const card = store.cardLibrary.find(item => Number(item.id) === Number(metricCardId))
+  if (!card) return
+  await store.addWidgetFromCard(card, { x })
 }
 
-const handleAddByClick = async (card) => {
-  await handleAddCard(card)
-}
-
-const handleDragStart = (event, card) => {
-  event.dataTransfer.effectAllowed = 'copy'
-  event.dataTransfer.setData('application/x-metric-card', String(card.id))
-}
-
-const handleRefreshAll = async () => {
-  if (!dashboardStore.widgets.length) {
+const handleSaveLayout = async () => {
+  if (!store.currentDashboardId) {
+    ElMessage.warning('当前没有已保存的看板，请先新建看板')
     return
   }
   try {
+    savingLayout.value = true
+    await store.saveCurrentDashboard()
+    ElMessage.success('布局已保存')
+  } finally {
+    savingLayout.value = false
+  }
+}
+
+const openDashboardDrawer = () => {
+  drawerVisible.value = false
+  nextTick(() => {
+    drawerVisible.value = true
+  })
+}
+
+const handleRefreshAll = async () => {
+  if (!store.widgets.length) return
+  try {
     refreshingAll.value = true
-    await Promise.all(dashboardStore.widgets.map((widget) => dashboardStore.refreshWidget(widget.id, { silentError: true })))
+    await store.refreshAllWidgets()
     ElMessage.success('看板卡片已全部刷新')
   } finally {
     refreshingAll.value = false
@@ -155,116 +132,70 @@ const handleRefreshAll = async () => {
 
 onMounted(async () => {
   await Promise.all([
-    fetchCardLibrary(),
-    dashboardStore.loadDashboard()
+    store.fetchCardLibrary(),
+    store.fetchDashboardList(),
+    store.loadDefaultDashboard()
   ])
 })
 </script>
 
 <style scoped>
 .dashboard-page {
-  display: grid;
-  gap: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 0 24px;
 }
 
 .page-header {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  align-items: center;
+  padding: 16px 24px;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #e8e8e8;
 }
 
-.page-header h2,
-.palette-head h3 {
-  margin: 0;
-}
-
-.dashboard-shell {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.palette-panel {
-  display: grid;
-  gap: 16px;
-  padding: 20px;
-  border-radius: 24px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  box-shadow: var(--shadow-md);
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 180px);
-}
-
-.palette-head {
+.header-left {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
   align-items: center;
-}
-
-.palette-list {
-  display: grid;
   gap: 12px;
-  align-content: start;
-  overflow: auto;
-  min-height: 0;
-  padding-right: 4px;
-}
-
-.palette-item {
-  display: grid;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid rgba(96, 165, 250, 0.16);
-  border-radius: 18px;
-  background:
-    linear-gradient(180deg, rgba(30, 41, 59, 0.76) 0%, rgba(15, 23, 42, 0.92) 100%);
-  color: #e2e8f0;
-  text-align: left;
-  cursor: grab;
-  transition: transform var(--duration-normal), border-color var(--duration-normal), box-shadow var(--duration-normal);
-}
-
-.palette-item:hover {
-  transform: translateY(-2px);
-  border-color: rgba(96, 165, 250, 0.4);
-  box-shadow: var(--shadow-md);
-}
-
-.palette-title-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-
-.palette-title-row strong {
-  color: #f8fafc;
-}
-
-.dashboard-main {
   min-width: 0;
 }
 
-@media (max-width: 1200px) {
-  .dashboard-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .palette-panel {
-    position: static;
-    max-height: none;
-  }
+.page-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f1f1f;
 }
 
-@media (max-width: 768px) {
-  .page-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
+.title-text {
+  cursor: text;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.title-editor {
+  width: 320px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dashboard-main {
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #e8e8e8;
 }
 </style>

@@ -27,6 +27,7 @@
         select <include refid="BaseColumnList"/>
         from meta_table
         where schema_id = #{schemaId}
+        and is_deleted = 0
     </select>
 
     <select id="selectByIds" resultMap="MetaTableResultMap">
@@ -58,6 +59,9 @@
             <if test="request.isDeleted != null">
                 and is_deleted = #{request.isDeleted}
             </if>
+            <if test="request.isDeleted == null">
+                and is_deleted = 0
+            </if>
             <if test="request.keyword != null and request.keyword != ''">
                 and (
                     lower(name) like concat('%', lower(#{request.keyword}), '%')
@@ -81,6 +85,9 @@
             </if>
             <if test="request.isDeleted != null">
                 and is_deleted = #{request.isDeleted}
+            </if>
+            <if test="request.isDeleted == null">
+                and is_deleted = 0
             </if>
             <if test="request.keyword != null and request.keyword != ''">
                 and (

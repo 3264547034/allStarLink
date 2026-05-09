@@ -51,7 +51,7 @@
             <h3>展示维度</h3>
           </div>
 
-          <div v-if="!isSqlMetric" class="dimension-grid">
+          <div class="dimension-grid">
             <el-form-item label="行维度">
               <el-select v-model="analysisDraft.rowDimensionFieldId" clearable filterable placeholder="选择行维度">
                 <el-option
@@ -422,7 +422,7 @@ const availableDimensionOptions = computed(() => fieldOptions.value.filter((item
 const columnDimensionOptions = computed(() => availableDimensionOptions.value.filter((item) => item.fieldId !== analysisDraft.rowDimensionFieldId))
 const dateFieldOptions = computed(() => fieldOptions.value.filter((item) => item.dataType === 'DATETIME' || item.dataType === 'NUMBER'))
 const sortFieldOptions = computed(() => [
-  { label: '指标值 (metric_value)', value: null },
+  { label: `指标值 (${metricValueDisplayName.value})`, value: null },
   ...availableDimensionOptions.value.map((item) => ({
     label: item.nameZh,
     value: item.fieldId
@@ -448,6 +448,23 @@ const metricValueDisplayName = computed(() => {
   return fieldMeta?.nameZh || fieldMeta?.name || String(metricFieldId)
 })
 
+/**
+ * 获取指标值字段名。
+ * 对于 SQL 指标，从 sqlConf.conf.metric 获取；
+ * 对于其他指标，默认使用 'metric_value'。
+ */
+const metricValueFieldName = computed(() => {
+  if (metricDetail.value?.type === 'SQL_METRICS' && metricDetail.value?.sqlConf) {
+    const conf = typeof metricDetail.value.sqlConf === 'string'
+      ? JSON.parse(metricDetail.value.sqlConf).conf
+      : metricDetail.value.sqlConf.conf
+    if (conf?.metric) {
+      return conf.metric
+    }
+  }
+  return 'metric_value'
+})
+
 const pivotData = computed(() => {
   const rows = resultBundle.value?.rows || []
   return buildPivotData(rows, rowFieldName.value, columnFieldName.value)
@@ -455,7 +472,7 @@ const pivotData = computed(() => {
 
 const pivotColumns = computed(() => {
   if (!rowFieldName.value) {
-    return [{ prop: 'metric_value', label: '指标值' }]
+    return [{ prop: metricValueFieldName.value, label: metricValueDisplayName.value }]
   }
 
   return pivotData.value.columns.map((item) => ({
@@ -471,7 +488,7 @@ const buildSeriesName = (value) => {
   return columnFieldLabel.value ? `${columnFieldLabel.value}: ${value}` : String(value)
 }
 
-const buildSingleSeriesChart = (rows, type) => ({
+const buildSingleSeriesChart = (rows, type, metricField) => ({
   tooltip: { trigger: 'axis' },
   grid: { left: 24, right: 24, top: 32, bottom: 24, containLabel: true },
   xAxis: {
@@ -488,7 +505,7 @@ const buildSingleSeriesChart = (rows, type) => ({
       type,
       smooth: type === 'line',
       symbolSize: type === 'line' ? 8 : undefined,
-      data: rows.map((item) => item.metric_value),
+      data: rows.map((item) => item[metricField]),
       lineStyle: type === 'line'
         ? {
             width: 3,
@@ -504,7 +521,7 @@ const buildSingleSeriesChart = (rows, type) => ({
   ]
 })
 
-const buildMultiSeriesChart = (rows, type) => {
+const buildMultiSeriesChart = (rows, type, metricField) => {
   const categories = [...new Set(rows.map((item) => item[rowFieldName.value]))]
   const seriesNames = [...new Set(rows.map((item) => item[columnFieldName.value]))]
 
@@ -532,7 +549,7 @@ const buildMultiSeriesChart = (rows, type) => {
       symbolSize: type === 'line' ? 8 : undefined,
       data: categories.map((category) => {
         const matchedRow = rows.find((item) => item[rowFieldName.value] === category && item[columnFieldName.value] === seriesName)
-        return matchedRow ? matchedRow.metric_value : null
+        return matchedRow ? matchedRow[metricField] : null
       }),
       lineStyle: type === 'line'
         ? {
@@ -549,15 +566,15 @@ const buildMultiSeriesChart = (rows, type) => {
   }
 }
 
-const buildPieChart = (rows) => {
+const buildPieChart = (rows, metricField) => {
   const data = columnFieldName.value
     ? rows.map((item) => ({
         name: `${item[rowFieldName.value]} / ${buildSeriesName(item[columnFieldName.value])}`,
-        value: item.metric_value
+        value: item[metricField]
       }))
     : rows.map((item) => ({
         name: item[rowFieldName.value],
-        value: item.metric_value
+        value: item[metricField]
       }))
 
   return {
@@ -591,15 +608,17 @@ const chartOption = computed(() => {
     return null
   }
 
+  const metricField = metricValueFieldName.value
+
   if (analysisDraft.renderType === 'pie') {
-    return buildPieChart(rows)
+    return buildPieChart(rows, metricField)
   }
 
   const chartType = analysisDraft.renderType === 'bar' ? 'bar' : 'line'
   if (!columnFieldName.value) {
-    return buildSingleSeriesChart(rows, chartType)
+    return buildSingleSeriesChart(rows, chartType, metricField)
   }
-  return buildMultiSeriesChart(rows, chartType)
+  return buildMultiSeriesChart(rows, chartType, metricField)
 })
 
 const chartEmptyDescription = computed(() => {
@@ -621,6 +640,30 @@ watch(
 )
 
 const loadFieldOptions = async (metric) => {
+  // SQL 指标：使用 sqlConf 中定义的 metric 和 dimensions 构建虚拟字段
+  if (metric?.type === 'SQL_METRICS' && metric?.sqlConf) {
+    // sqlConf 可能是对象，也可能是 JSON 字符串
+    const conf = typeof metric.sqlConf === 'string'
+      ? JSON.parse(metric.sqlConf).conf
+      : metric.sqlConf.conf
+
+    if (conf) {
+      const metricField = conf.metric || 'metric_value'
+      const dimensions = Array.isArray(conf.dimensions) ? conf.dimensions : []
+
+      fieldOptions.value = dimensions.map((dim) => ({
+        id: `sql_dim_${dim}`,
+        fieldId: `sql_dim_${dim}`,
+        name: dim,
+        nameZh: dim,
+        dataType: 'STRING',
+        label: dim
+      }))
+      return
+    }
+  }
+
+  // 普通指标：从数据库元数据加载字段
   if (!metric?.schemaId || !Array.isArray(metric.tableIds) || metric.tableIds.length === 0) {
     fieldOptions.value = []
     return
