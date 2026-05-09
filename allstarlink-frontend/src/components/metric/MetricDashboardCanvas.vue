@@ -67,7 +67,6 @@ const emit = defineEmits(['drop-card', 'layout-change', 'remove-widget', 'refres
 const canvasRef = ref(null)
 const widgetRefs = {}
 const localLayout = ref([])
-const pendingLayout = ref([])
 const isInteracting = ref(false)
 
 const toLayoutItems = (widgets) => widgets.map(w => ({
@@ -95,7 +94,6 @@ const syncLocalLayoutFromWidgets = () => {
   const nextLayout = toLayoutItems(props.widgets)
   if (!sameLayout(localLayout.value, nextLayout)) {
     localLayout.value = nextLayout
-    pendingLayout.value = nextLayout
   }
 }
 
@@ -169,15 +167,10 @@ const resizeCharts = (() => {
 })()
 
 const onLayoutUpdated = (newLayout) => {
-  pendingLayout.value = normalizeLayout(newLayout)
-}
-
-const commitPendingLayout = () => {
-  const nextLayout = normalizeLayout(pendingLayout.value)
-  if (sameLayout(toLayoutItems(props.widgets), nextLayout)) {
-    return
+  const nextLayout = normalizeLayout(newLayout)
+  if (!sameLayout(toLayoutItems(props.widgets), nextLayout)) {
+    emit('layout-change', nextLayout)
   }
-  emit('layout-change', nextLayout)
 }
 
 const handleInteractionMove = () => {
@@ -191,7 +184,6 @@ const handleInteractionResize = () => {
 
 const handleInteractionEnd = () => {
   isInteracting.value = false
-  commitPendingLayout()
   nextTick(() => {
     resizeCharts()
   })

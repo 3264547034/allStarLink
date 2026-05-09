@@ -17,10 +17,10 @@ const createWidgetId = () => `dashboard_widget_${Date.now()}_${Math.random().toS
 
 const resolveWidgetSize = (sourceConfig) => {
   const renderType = sourceConfig?.renderType || 'pivot'
-  if (renderType === 'pie') return { w: 4, h: 4, minW: 3, minH: 3 }
-  if (renderType === 'line' || renderType === 'bar') return { w: 6, h: 4, minW: 4, minH: 3 }
-  if (renderType === 'metric') return { w: 3, h: 2, minW: 2, minH: 2 }
-  return { w: 6, h: 5, minW: 4, minH: 3 }
+  if (renderType === 'pie') return { w: 1, h: 1, minW: 1, minH: 1 }
+  if (renderType === 'line' || renderType === 'bar') return { w: 1, h: 1, minW: 1, minH: 1 }
+  if (renderType === 'metric') return { w: 1, h: 1, minW: 1, minH: 1 }
+  return { w: 1, h: 1, minW: 1, minH: 1 }
 }
 
 const buildResultBundle = (response) => ({
