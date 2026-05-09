@@ -45,9 +45,10 @@
       :columns="GRID_COLUMNS"
       @drop-card="handleDropCard"
       @layout-change="store.updateWidgetLayout"
-      @remove-widget="store.removeWidget"
-      @refresh-widget="store.refreshWidget"
+      @remove-widget="handleRemoveWidget"
+      @refresh-widget="(id) => store.refreshWidget(id, { force: true })"
       @title-change="store.updateWidgetTitle"
+      @color-change="store.updateWidgetColor"
     />
 
     <!-- 左侧编辑抽屉 -->
@@ -58,7 +59,7 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue'
 import { Edit, WarningFilled } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import MetricDashboardCanvas from '@/components/metric/MetricDashboardCanvas.vue'
 import MetricDashboardEditDrawer from '@/components/metric/MetricDashboardEditDrawer.vue'
 import { useMetricDashboardStore, GRID_COLUMNS } from '@/stores/metricDashboardStore'
@@ -96,6 +97,19 @@ const handleDropCard = async ({ metricCardId, x }) => {
   const card = store.cardLibrary.find(item => Number(item.id) === Number(metricCardId))
   if (!card) return
   await store.addWidgetFromCard(card, { x })
+}
+
+const handleRemoveWidget = async (widgetId) => {
+  try {
+    await ElMessageBox.confirm('确定要移除该卡片吗？', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    store.removeWidget(widgetId)
+  } catch {
+    // 取消操作，不执行删除
+  }
 }
 
 const handleSaveLayout = async () => {

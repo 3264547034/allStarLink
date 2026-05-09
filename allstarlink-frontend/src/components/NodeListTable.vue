@@ -488,14 +488,14 @@ onMounted(() => {
 .query-form {
   margin-bottom: 20px;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.88);
+  background: var(--surface-secondary);
   border: 1px solid var(--border-secondary);
   border-radius: 8px;
 }
 
 .node-list-container :deep(.el-dialog) {
-  background: rgba(15, 23, 42, 0.96);
-  border: 1px solid rgba(96, 165, 250, 0.28);
+  background: var(--bg-card);
+  border: 1px solid var(--border-secondary);
 }
 
 .node-list-container :deep(.el-dialog__title),
@@ -510,14 +510,14 @@ onMounted(() => {
 }
 
 .node-list-container :deep(.el-descriptions__label.el-descriptions__cell) {
-  background: rgba(30, 41, 59, 0.92) !important;
-  color: #cbd5e1 !important;
+  background: var(--surface-secondary) !important;
+  color: var(--text-primary) !important;
   font-weight: 600;
 }
 
 .node-list-container :deep(.el-descriptions__content.el-descriptions__cell) {
-  background: rgba(15, 23, 42, 0.96) !important;
-  color: #f8fafc !important;
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
 }
 
 .node-table {

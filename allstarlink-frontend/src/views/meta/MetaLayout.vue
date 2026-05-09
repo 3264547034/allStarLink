@@ -41,8 +41,8 @@
   padding: 28px 20px;
   border-right: 1px solid rgba(148, 163, 184, 0.18);
   background:
-    radial-gradient(circle at top left, rgba(37, 99, 235, 0.12), transparent 26%),
-    linear-gradient(180deg, #0f172a 0%, #111827 100%);
+    radial-gradient(circle at top left, rgba(37, 99, 235, 0.08), transparent 26%),
+    linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
 }
 
 .side-nav-header {
@@ -56,17 +56,17 @@
   font-size: 11px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(191, 219, 254, 0.92);
+  color: var(--text-secondary);
 }
 
 .side-nav-header h1 {
   margin: 0;
-  color: #f8fafc;
+  color: var(--text-primary);
   font-size: 28px;
 }
 
 .side-nav-header span {
-  color: rgba(226, 232, 240, 0.72);
+  color: var(--text-secondary);
   line-height: 1.6;
   font-size: 13px;
 }
@@ -82,12 +82,12 @@
   padding: 16px;
   border-radius: 18px;
   text-decoration: none;
-  color: rgba(226, 232, 240, 0.82);
+  color: var(--text-secondary);
   transition: all var(--duration-normal);
 }
 
 .side-link strong {
-  color: #f8fafc;
+  color: var(--text-primary);
   font-size: 15px;
 }
 

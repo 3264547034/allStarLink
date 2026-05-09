@@ -1,5 +1,5 @@
 <template>
-  <article class="dashboard-widget">
+  <article class="dashboard-widget" :style="cardStyleVars">
     <header class="widget-header">
       <div class="title-section widget-drag-handle">
         <span
@@ -23,6 +23,13 @@
         />
       </div>
       <div class="widget-actions" @mousedown.stop @click.stop>
+        <el-tooltip content="卡片颜色" placement="top">
+          <el-color-picker
+            :model-value="widget.rgb"
+            size="small"
+            @update:model-value="handleColorChange"
+          />
+        </el-tooltip>
         <el-tooltip content="刷新数据" placement="top">
           <el-button text size="small" :loading="widget.runtime.loading" @mousedown.stop @click.stop="$emit('refresh', widget.id)">
             <el-icon><Refresh /></el-icon>
@@ -74,13 +81,32 @@ const props = defineProps({
   widget: { type: Object, required: true }
 })
 
-const emit = defineEmits(['remove', 'refresh', 'title-change'])
+const emit = defineEmits(['remove', 'refresh', 'title-change', 'color-change'])
 
 const bodyRef = ref(null)
 const titleInputRef = ref(null)
 const editingTitle = ref(false)
 const editTitleValue = ref('')
 const chartInstances = []
+
+/* 将 hex 颜色值整体提亮/压暗，amount 正值为亮、负值为暗 */
+const adjustColor = (hex, amount) => {
+  const num = parseInt(hex.replace('#', ''), 16)
+  const r = Math.min(255, Math.max(0, (num >> 16) + amount))
+  const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + amount))
+  const b = Math.min(255, Math.max(0, (num & 0x0000FF) + amount))
+  return `#${(r << 16 | g << 8 | b).toString(16).padStart(6, '0')}`
+}
+
+const cardStyleVars = computed(() => {
+  const rgb = props.widget.rgb || '#87CEEB'
+  const darker = adjustColor(rgb, -18)
+  return {
+    '--card-bg': rgb,
+    '--card-border': darker,
+    '--card-header-bg': darker
+  }
+})
 
 const resolvedSourceConfig = computed(() => {
   return parseSourceConfig(props.widget?.cardDetail?.sourceConfig || props.widget?.sourceConfig || null)
@@ -115,6 +141,12 @@ const commitTitle = () => {
 
 const cancelEditTitle = () => {
   editingTitle.value = false
+}
+
+const handleColorChange = (rgb) => {
+  if (rgb && rgb !== props.widget.rgb) {
+    emit('color-change', props.widget.id, rgb)
+  }
 }
 
 const handleChartReady = (chartInstance) => {
@@ -154,30 +186,31 @@ defineExpose({
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
-  background: #FFC0CB;
+  background: var(--card-bg);
   border-radius: 8px;
-  border: 1px solid #ff9eb5;
+  border: 1px solid var(--card-border);
   overflow: hidden;
   transition: box-shadow 0.2s;
 
-  /* Element Plus CSS 变量覆盖 — 子树自动继承粉色主题 */
-  --el-table-bg-color: #FFC0CB;
-  --el-table-tr-bg-color: #FFC0CB;
-  --el-table-header-bg-color: #ff9eb5;
+  /* Element Plus CSS 变量覆盖 — 子树自动继承卡片主题色 */
+  --el-table-bg-color: var(--card-bg);
+  --el-table-tr-bg-color: var(--card-bg);
+  --el-table-header-bg-color: var(--card-header-bg);
   --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.25);
   --el-table-border-color: rgba(255, 255, 255, 0.45);
   --el-table-text-color: #1f1f1f;
   --el-table-header-text-color: #1f1f1f;
-  --el-fill-color-blank: #FFC0CB;
-  --el-fill-color: #FFC0CB;
+  --el-fill-color-blank: var(--card-bg);
+  --el-fill-color: var(--card-bg);
   --el-fill-color-light: rgba(255, 255, 255, 0.25);
-  --el-bg-color: #FFC0CB;
+  --el-bg-color: var(--card-bg);
   --el-text-color-primary: #1f1f1f;
   --el-text-color-regular: #1f1f1f;
 
   /* 覆盖全局主题变量，子树内自动继承 */
-  --bg-card: #FFC0CB;
-  --surface-primary: #FFC0CB;
+  --bg-card: var(--card-bg);
+  --bg-card-hover: var(--card-bg);
+  --surface-primary: var(--card-bg);
   --surface-secondary: rgba(255, 255, 255, 0.25);
 }
 
@@ -190,7 +223,7 @@ defineExpose({
   align-items: center;
   gap: 8px;
   padding: 14px 16px;
-  background: #FFC0CB;
+  background: var(--card-header-bg);
   border-bottom: 1px solid rgba(255, 255, 255, 0.45);
   cursor: default;
   min-height: 48px;
@@ -247,17 +280,17 @@ defineExpose({
   padding: 16px;
   display: flex;
   flex-direction: column;
-  background: #FFC0CB;
+  background: var(--card-bg);
 }
 
-/* 指标卡片粉色渐变 */
+/* 指标卡片渐变 */
 .widget-body :deep(.metric-card) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 192, 203, 0.3) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, var(--card-bg) 100%);
 }
 
 /* Element Plus .el-table 内部会重置 CSS 变量，需针对性覆盖 */
 .dashboard-widget :deep(.el-table) {
-  --el-table-header-bg-color: #ff9eb5;
+  --el-table-header-bg-color: var(--card-header-bg);
   --el-table-border-color: rgba(255, 255, 255, 0.45);
   --el-table-header-text-color: #1f1f1f;
 }

@@ -9,11 +9,11 @@
   --el-table-bg-color: var(--bg-card);
   --el-table-tr-bg-color: var(--bg-card);
   --el-table-header-bg-color: var(--surface-primary);
-  --el-table-row-hover-bg-color: rgba(37, 99, 235, 0.05);
+  --el-table-row-hover-bg-color: rgba(91, 147, 216, 0.05);
   --el-table-border-color: var(--border-secondary);
   --el-table-text-color: var(--text-primary);
   --el-table-header-text-color: var(--text-primary);
-  --el-table-current-row-bg-color: rgba(37, 99, 235, 0.08);
+  --el-table-current-row-bg-color: rgba(91, 147, 216, 0.08);
 
   /* 通用填充 */
   --el-fill-color-blank: var(--bg-card);
@@ -43,8 +43,8 @@
  * 全局基础
  * ======================================== */
 html, body {
-  background-color: #ffffff;
-  color: #1f1f1f;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
 }
 
 /* ========================================
@@ -60,9 +60,9 @@ html, body {
 .el-date-picker,
 .el-time-picker,
 .el-picker-panel {
-  background-color: #ffffff;
-  border-color: #e8e8e8;
-  color: #1f1f1f;
+  background-color: var(--bg-card);
+  border-color: var(--border-secondary);
+  color: var(--text-primary);
 }
 
 /* ========================================
@@ -84,7 +84,7 @@ html, body {
 
 .el-button--primary:hover,
 .el-button--primary:focus {
-  background: linear-gradient(135deg, #1d4ed8 0%, #60a5fa 100%);
+  background: linear-gradient(135deg, #4A7EC4 0%, #7DB8E8 100%);
   box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
@@ -207,7 +207,7 @@ html, body {
 }
 
 .el-table__body tr:hover td.el-table__cell {
-  background: rgba(37, 99, 235, 0.05);
+  background: rgba(91, 147, 216, 0.05);
 }
 
 .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
@@ -215,7 +215,7 @@ html, body {
 }
 
 .el-table--striped .el-table__body tr.el-table__row--striped:hover td.el-table__cell {
-  background: rgba(37, 99, 235, 0.05);
+  background: rgba(91, 147, 216, 0.05);
 }
 
 .el-table__empty-text {
@@ -242,7 +242,7 @@ html, body {
 
 .el-table__fixed::before,
 .el-table__fixed-right::before {
-  background-color: rgba(37, 99, 235, 0.06);
+  background-color: rgba(91, 147, 216, 0.06);
 }
 
 .el-table__fixed-header-wrapper,
@@ -259,13 +259,13 @@ html, body {
 
 /* 排序 */
 .el-table .caret-wrapper {
-  color: #595959;
+  color: #64748B;
 }
 
 .el-table .sort-caret.ascending,
 .el-table .sort-caret.descending {
-  border-bottom-color: #2563eb;
-  border-top-color: #2563eb;
+  border-bottom-color: #5B93D8;
+  border-top-color: #5B93D8;
 }
 
 /* 展开 */
@@ -295,25 +295,25 @@ html, body {
 }
 
 .el-table .el-tag--success {
-  background-color: rgba(0, 184, 148, 0.2);
+  background-color: rgba(52, 184, 124, 0.2);
   color: var(--success);
   border-color: var(--success);
 }
 
 .el-table .el-tag--warning {
-  background-color: rgba(253, 203, 110, 0.2);
+  background-color: rgba(240, 160, 64, 0.2);
   color: var(--warning);
   border-color: var(--warning);
 }
 
 .el-table .el-tag--danger {
-  background-color: rgba(225, 112, 85, 0.2);
+  background-color: rgba(232, 93, 93, 0.2);
   color: var(--error);
   border-color: var(--error);
 }
 
 .el-table .el-tag--info {
-  background-color: rgba(116, 185, 255, 0.2);
+  background-color: rgba(91, 163, 217, 0.2);
   color: var(--info);
   border-color: var(--info);
 }
@@ -345,7 +345,7 @@ html, body {
 
 /* 表格加载 */
 .el-table .el-loading-mask {
-  background-color: rgba(255, 255, 255, 0.78);
+  background-color: rgba(250, 251, 253, 0.78);
 }
 
 /* 表格复选框 */
@@ -364,12 +364,12 @@ html, body {
 /* 列过滤 */
 .el-table__column-filter-trigger,
 .el-table__column-filter-trigger i {
-  color: #595959;
+  color: #64748B;
 }
 
 .el-table__column-filter-trigger:hover,
 .el-table__column-filter-trigger:hover i {
-  color: #2563eb;
+  color: #5B93D8;
 }
 
 /* ========================================
@@ -385,21 +385,21 @@ html, body {
 .el-table__body-wrapper::-webkit-scrollbar-track,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-track,
 .el-table__fixed-right-patch::-webkit-scrollbar-track {
-  background: #f5f5f5;
+  background: var(--surface-secondary);
   border-radius: 4px;
 }
 
 .el-table__body-wrapper::-webkit-scrollbar-thumb,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-thumb,
 .el-table__fixed-right-patch::-webkit-scrollbar-thumb {
-  background: #2563eb;
+  background: #5B93D8;
   border-radius: 4px;
 }
 
 .el-table__body-wrapper::-webkit-scrollbar-thumb:hover,
 .el-table__fixed-body-wrapper::-webkit-scrollbar-thumb:hover,
 .el-table__fixed-right-patch::-webkit-scrollbar-thumb:hover {
-  background: #60a5fa;
+  background: #7DB8E8;
 }
 
 /* ========================================
@@ -428,7 +428,7 @@ html, body {
 
 .el-input__wrapper.is-focus {
   border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 2px rgba(91, 147, 216, 0.12);
 }
 
 .el-input__inner {
@@ -470,7 +470,7 @@ html, body {
 }
 
 .el-select-dropdown__item:hover {
-  background: rgba(37, 99, 235, 0.08);
+  background: rgba(91, 147, 216, 0.08);
   color: var(--primary-light);
 }
 
@@ -616,7 +616,7 @@ html, body {
  * 遮罩
  * ======================================== */
 .el-overlay {
-  background-color: rgba(255, 255, 255, 0.72);
+  background-color: rgba(250, 251, 253, 0.72);
   backdrop-filter: blur(4px);
 }
 
@@ -633,31 +633,31 @@ html, body {
 }
 
 .el-tag--primary {
-  background: rgba(37, 99, 235, 0.1);
+  background: rgba(91, 147, 216, 0.1);
   border-color: var(--primary-color);
   color: var(--primary-dark);
 }
 
 .el-tag--success {
-  background: rgba(0, 184, 148, 0.2);
+  background: rgba(52, 184, 124, 0.2);
   border-color: var(--success);
   color: var(--success);
 }
 
 .el-tag--warning {
-  background: rgba(253, 203, 110, 0.2);
+  background: rgba(240, 160, 64, 0.2);
   border-color: var(--warning);
   color: var(--warning);
 }
 
 .el-tag--danger {
-  background: rgba(225, 112, 85, 0.2);
+  background: rgba(232, 93, 93, 0.2);
   border-color: var(--error);
   color: var(--error);
 }
 
 .el-tag--info {
-  background: rgba(116, 185, 255, 0.2);
+  background: rgba(91, 163, 217, 0.2);
   border-color: var(--info);
   color: var(--info);
 }
@@ -708,7 +708,7 @@ html, body {
  * 加载
  * ======================================== */
 .el-loading-mask {
-  background-color: rgba(255, 255, 255, 0.75);
+  background-color: rgba(250, 251, 253, 0.75);
   backdrop-filter: blur(6px);
 }
 
@@ -735,22 +735,22 @@ html, body {
 
 .el-message--success {
   border-color: var(--success);
-  background: rgba(22, 163, 74, 0.08);
+  background: rgba(52, 184, 124, 0.08);
 }
 
 .el-message--warning {
   border-color: var(--warning);
-  background: rgba(217, 119, 6, 0.08);
+  background: rgba(240, 160, 64, 0.08);
 }
 
 .el-message--error {
   border-color: var(--error);
-  background: rgba(220, 38, 38, 0.08);
+  background: rgba(232, 93, 93, 0.08);
 }
 
 .el-message--info {
   border-color: var(--info);
-  background: rgba(2, 132, 199, 0.08);
+  background: rgba(91, 163, 217, 0.08);
 }
 
 /* ========================================
@@ -854,7 +854,7 @@ html, body {
 }
 
 .el-dropdown-menu__item:hover {
-  background: rgba(37, 99, 235, 0.08);
+  background: rgba(91, 147, 216, 0.08);
   color: var(--primary-light);
 }
 

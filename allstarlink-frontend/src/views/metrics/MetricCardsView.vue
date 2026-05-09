@@ -243,22 +243,20 @@ const handleDelete = async (row) => {
 }
 </script>
 
+<style>
+@import '@/views/metrics/metrics-common.css';
+</style>
+
 <style scoped>
 .metric-page { display: grid; gap: 20px; }
 .page-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .header-copy { flex: 1; min-width: 0; }
-.page-eyebrow { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary-color); }
 .page-header h2 { margin: 0 0 6px; font-size: 30px; }
 .page-header span { color: var(--text-secondary); }
-.panel-shell { display: grid; gap: 18px; min-width: 0; padding: 22px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 24px; box-shadow: var(--shadow-md); backdrop-filter: blur(14px); }
+.panel-shell { display: grid; gap: 18px; padding: 22px; background: var(--bg-card); border: 1px solid var(--border-secondary); border-radius: 24px; box-shadow: var(--shadow-md); }
 .toolbar-grid { display: grid; grid-template-columns: 1.05fr 0.8fr 0.7fr auto; gap: 12px; min-width: 0; }
 .toolbar-actions { display: flex; gap: 12px; }
 .cards-table { min-width: 0; }
-.title-cell { display: grid; gap: 3px; }
-.title-cell strong { color: var(--text-primary); }
-.title-cell span { color: var(--text-secondary); font-size: 12px; }
-.action-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pagination-shell { display: flex; justify-content: flex-end; }
 @media (max-width: 1280px) { .toolbar-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 768px) { .toolbar-grid { grid-template-columns: 1fr; } }
 </style>

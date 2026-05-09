@@ -1131,8 +1131,8 @@ onBeforeUnmount(() => {
   width: 420px;
   padding: 4px;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.96) 0%, rgba(15, 23, 42, 0.98) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.32);
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid rgba(37, 99, 235, 0.24);
   overflow: hidden;
 }
 
@@ -1142,7 +1142,7 @@ onBeforeUnmount(() => {
   bottom: 4px;
   left: 4px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
   box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
   transition: transform 0.26s ease;
 }
@@ -1154,7 +1154,7 @@ onBeforeUnmount(() => {
   padding: 10px 18px;
   border: 0;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
@@ -1181,7 +1181,7 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
 }
 
 .toolbar-main {
@@ -1262,8 +1262,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(2, 6, 23, 0.72);
-  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-secondary);
   font-size: 15px;
 }
 
@@ -1281,7 +1281,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border: 1px solid #e5e7eb;
   border-radius: 14px;
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--bg-card);
 }
 
 .panel-block h3 {
@@ -1301,15 +1301,15 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .detail-row strong {
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 
 .muted {
-  color: #94a3b8 !important;
+  color: var(--text-secondary) !important;
 }
 
 .legend-list {
@@ -1322,7 +1322,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -1369,7 +1369,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--bg-card);
 }
 
 .table-header {

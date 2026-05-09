@@ -45,6 +45,7 @@ const normalizeWidget = (item, cardDetail) => {
     minW: size.minW,
     minH: size.minH,
     title: item.title || cardDetail?.nameZh || cardDetail?.name || `#${item.cardId}`,
+    rgb: item.rgb || '#87CEEB',
     sourceConfig,
     cardDetail,
     metricDetail: null,
@@ -166,7 +167,8 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         y: w.y,
         w: w.w,
         h: w.h,
-        title: w.title
+        title: w.title,
+        rgb: w.rgb
       })))
       await updateDashboard(this.currentDashboardId, {
         title: this.currentDashboard?.title || '',
@@ -268,6 +270,7 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         minW: size.minW,
         minH: size.minH,
         title: card?.nameZh || card?.name || `#${card?.id || ''}`,
+        rgb: '#87CEEB',
         sourceConfig,
         cardDetail: card,
         metricDetail: null,
@@ -305,6 +308,14 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
       const widget = this.widgets.find(w => w.id === widgetId)
       if (widget) {
         widget.title = title
+        this.layoutDirty = true
+      }
+    },
+
+    updateWidgetColor(widgetId, rgb) {
+      const widget = this.widgets.find(w => w.id === widgetId)
+      if (widget && widget.rgb !== rgb) {
+        widget.rgb = rgb
         this.layoutDirty = true
       }
     },

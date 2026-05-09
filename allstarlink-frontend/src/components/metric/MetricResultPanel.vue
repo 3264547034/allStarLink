@@ -333,7 +333,7 @@ const chartOption = computed(() => {
         }))
 
     return {
-      backgroundColor: '#FFC0CB',
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'item' },
       legend: { top: 0 },
       series: [
@@ -354,7 +354,7 @@ const chartOption = computed(() => {
   const echartsType = chartType.value === 'bar' ? 'bar' : 'line'
   if (!seriesField) {
     return {
-      backgroundColor: '#FFC0CB',
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'axis' },
       grid: { left: 24, right: 24, top: props.compact ? 18 : 36, bottom: 24, containLabel: true },
       xAxis: {
@@ -385,7 +385,7 @@ const chartOption = computed(() => {
   const seriesNames = [...new Set(rows.map((row) => row[seriesField]))]
 
   return {
-    backgroundColor: '#FFC0CB',
+    backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
     legend: { top: props.compact ? 0 : 0 },
     grid: { left: 24, right: 24, top: props.compact ? 30 : 48, bottom: 24, containLabel: true },

@@ -183,7 +183,7 @@ onMounted(() => {
   padding: 18px;
   border: 1px solid var(--border-secondary);
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.9);
+  background: var(--bg-card);
   box-shadow: var(--shadow-sm);
 }
 

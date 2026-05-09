@@ -46,6 +46,7 @@
           @remove="emit('remove-widget', $event)"
           @refresh="emit('refresh-widget', $event)"
           @title-change="(id, title) => emit('title-change', id, title)"
+          @color-change="(id, rgb) => emit('color-change', id, rgb)"
         />
       </grid-item>
     </grid-layout>
@@ -62,7 +63,7 @@ const props = defineProps({
   columns: { type: Number, default: 12 }
 })
 
-const emit = defineEmits(['drop-card', 'layout-change', 'remove-widget', 'refresh-widget', 'title-change'])
+const emit = defineEmits(['drop-card', 'layout-change', 'remove-widget', 'refresh-widget', 'title-change', 'color-change'])
 
 const canvasRef = ref(null)
 const widgetRefs = {}
