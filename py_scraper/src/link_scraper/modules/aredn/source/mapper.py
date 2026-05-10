@@ -46,12 +46,14 @@ class ArednMapper:
         self,
         payload: ArednWorldMapPayload,
         captured_at: datetime | None = None,
+        batch_no: str = "",
     ) -> ArednOnlineCount:
         """把聚合快照转换成在线节点统计。
 
         Args:
             payload: AREDN 世界地图 payload
             captured_at: 采集时间戳，默认为当前时间
+            batch_no: 批次号
 
         Returns:
             在线节点统计对象
@@ -59,6 +61,7 @@ class ArednMapper:
         return ArednOnlineCount(
             count=len(payload.nodes),
             timestamp=captured_at or datetime.now(),
+            batch_no=batch_no,
         )
 
     def map_snapshot(self, payload: ArednWorldMapPayload, batch_no: str) -> list[ArednNodeSnapshot]:

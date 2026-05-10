@@ -68,14 +68,15 @@ class ArednOnlineSnapshotRepository:
         detail_records: list[ArednOnlineDetailRecord],
         dim_records: list[ArednDimDetailRecord],
     ) -> None:
-        # 1. MySQL: ods_aredn_node_online_count
+        # 1. MySQL: ods_aredn_node_online_count（UPSERT，以 batch_no 唯一键）
         count_sql = """
-            INSERT INTO ods_aredn_node_online_count (count, timestamp)
-            VALUES (:count, :timestamp)
+            INSERT IGNORE INTO ods_aredn_node_online_count (count, timestamp, batch_no)
+            VALUES (:count, :timestamp, :batch_no)
         """
         await self.mysql_manager.execute_many(count_sql, [{
             "count": count_record.count,
             "timestamp": count_record.timestamp,
+            "batch_no": count_record.batch_no,
         }])
 
         # 2. MySQL: ods_aredn_node_online_details (批量插入)
@@ -106,7 +107,7 @@ class ArednOnlineSnapshotRepository:
 
             if detail_params:
                 detail_sql = """
-                    INSERT INTO ods_aredn_node_online_details
+                    INSERT IGNORE INTO ods_aredn_node_online_details
                     (name, callsign, node_details, tunnels, lat, lon, mlat, mlon, gridsquare,
                      meshrf, sysinfo, interfaces, link_info, lastseen, firstseen, batch_no, connection_info)
                     VALUES (:name, :callsign, :node_details, :tunnels, :lat, :lon, :mlat, :mlon, :gridsquare,

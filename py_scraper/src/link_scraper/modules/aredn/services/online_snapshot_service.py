@@ -36,7 +36,7 @@ class ArednOnlineSnapshotService:
             return
 
         captured_at = datetime.now()
-        count = self.source_components.mapper.map_online_count(payload, captured_at=captured_at)
+        count = self.source_components.mapper.map_online_count(payload, captured_at=captured_at, batch_no=batch_no)
         nodes = self.source_components.mapper.map_snapshot(payload, batch_no)
         logger.info(
             "aredn.online_snapshot: 开始处理批次 batch_no=%s online_count=%s",
@@ -57,27 +57,36 @@ class ArednOnlineSnapshotService:
             dim_records,
         )
 
-        if self.context.settings.enable_graph_sync:
-            lock_token = await self.write_lock.acquire(f"{batch_no}:aredn:online_snapshot")
-            try:
-                await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
-                await self.topology_task_repository.mark_success(batch_no, "aredn", "online_snapshot")
-            except Exception as exc:
-                await self.topology_task_repository.mark_failed(
-                    batch_no,
-                    "aredn",
-                    "online_snapshot",
-                    f"{type(exc).__name__}: {exc}",
-                )
-                logger.error("aredn.online_snapshot: Neo4j 拓扑构建失败 batch_no=%s error=%s", batch_no, exc, exc_info=True)
-            finally:
-                await self.write_lock.release(lock_token)
-        logger.info(
-            "aredn.online_snapshot: 批次同步完成 batch_no=%s nodes=%s links=%s",
-            batch_no,
-            len(nodes),
-            len(graph_links),
-        )
+        # 2. MySQL 写入后的步骤：异常只记日志，不往上抛（核心数据已落库）
+        try:
+            if self.context.settings.enable_graph_sync:
+                lock_token = await self.write_lock.acquire(f"{batch_no}:aredn:online_snapshot")
+                try:
+                    await self.repository.persist_graph_snapshot(graph_nodes, graph_links)
+                    await self.topology_task_repository.mark_success(batch_no, "aredn", "online_snapshot")
+                except Exception as exc:
+                    await self.topology_task_repository.mark_failed(
+                        batch_no,
+                        "aredn",
+                        "online_snapshot",
+                        f"{type(exc).__name__}: {exc}",
+                    )
+                    logger.error("aredn.online_snapshot: Neo4j 拓扑构建失败 batch_no=%s error=%s", batch_no, exc, exc_info=True)
+                finally:
+                    await self.write_lock.release(lock_token)
+            logger.info(
+                "aredn.online_snapshot: 批次同步完成 batch_no=%s nodes=%s links=%s",
+                batch_no,
+                len(nodes),
+                len(graph_links),
+            )
+        except Exception as exc:
+            logger.error(
+                "aredn.online_snapshot: MySQL 写入后处理异常 batch_no=%s error=%s",
+                batch_no,
+                exc,
+                exc_info=True,
+            )
 
     async def close(self) -> None:
         await self.source_components.client.close()
