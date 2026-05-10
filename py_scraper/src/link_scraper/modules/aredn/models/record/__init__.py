@@ -9,6 +9,7 @@ from typing import Any
 class ArednOnlineCountRecord:
     count: int
     timestamp: datetime
+    batch_no: int = 0
 
 
 @dataclass

@@ -11,31 +11,34 @@
 
     <grid-layout
       v-else
-      :layout="layout"
+      :layout="localLayout"
       :col-num="columns"
       :row-height="88"
       :margin="[16, 16]"
       :is-draggable="true"
       :is-resizable="true"
       :is-mirrored="false"
-      :vertical-compact="true"
+      :vertical-compact="false"
       :use-css-transforms="true"
       @layout-updated="onLayoutUpdated"
     >
       <grid-item
-        v-for="widget in widgets"
+        v-for="{ widget, layoutItem } in renderedWidgets"
         :key="widget.id"
-        :x="widget.x"
-        :y="widget.y"
-        :w="widget.w"
-        :h="widget.h"
+        :x="layoutItem.x"
+        :y="layoutItem.y"
+        :w="layoutItem.w"
+        :h="layoutItem.h"
         :min-w="widget.minW"
         :min-h="widget.minH"
         :i="widget.id"
         drag-allow-from=".widget-drag-handle"
-        drag-ignore-from=".widget-actions, .el-button, button, a, input, textarea, .el-table, canvas"
-        resize-ignore-from=".widget-actions, .el-button, button"
-        @resized="onResized"
+        drag-ignore-from=".widget-actions, .widget-actions *, .el-button, .el-button *, button, button *, a, input, textarea, .el-table, canvas"
+        resize-ignore-from=".widget-actions, .widget-actions *, .el-button, .el-button *, button, button *"
+        @move="handleInteractionMove"
+        @moved="handleInteractionEnd"
+        @resize="handleInteractionResize"
+        @resized="handleInteractionEnd"
       >
         <metric-dashboard-widget
           :ref="el => setWidgetRef(widget.id, el)"
@@ -43,6 +46,7 @@
           @remove="emit('remove-widget', $event)"
           @refresh="emit('refresh-widget', $event)"
           @title-change="(id, title) => emit('title-change', id, title)"
+          @color-change="(id, rgb) => emit('color-change', id, rgb)"
         />
       </grid-item>
     </grid-layout>
@@ -50,7 +54,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { GridItem, GridLayout } from 'grid-layout-plus'
 import MetricDashboardWidget from '@/components/metric/MetricDashboardWidget.vue'
 
@@ -59,18 +63,70 @@ const props = defineProps({
   columns: { type: Number, default: 12 }
 })
 
-const emit = defineEmits(['drop-card', 'layout-change', 'remove-widget', 'refresh-widget', 'title-change'])
+const emit = defineEmits(['drop-card', 'layout-change', 'remove-widget', 'refresh-widget', 'title-change', 'color-change'])
 
 const canvasRef = ref(null)
 const widgetRefs = {}
+const localLayout = ref([])
+const isInteracting = ref(false)
 
-const layout = computed(() => props.widgets.map(w => ({
-  x: w.x,
-  y: w.y,
-  w: w.w,
-  h: w.h,
+const toLayoutItems = (widgets) => widgets.map(w => ({
+  x: Number(w.x || 0),
+  y: Number(w.y || 0),
+  w: Number(w.w || 1),
+  h: Number(w.h || 1),
   i: w.id
-})))
+}))
+
+const sameLayout = (left = [], right = []) => {
+  if (left.length !== right.length) return false
+  const rightById = new Map(right.map(item => [String(item.i), item]))
+  return left.every(item => {
+    const matched = rightById.get(String(item.i))
+    return matched &&
+      Number(item.x) === Number(matched.x) &&
+      Number(item.y) === Number(matched.y) &&
+      Number(item.w) === Number(matched.w) &&
+      Number(item.h) === Number(matched.h)
+  })
+}
+
+const syncLocalLayoutFromWidgets = () => {
+  const nextLayout = toLayoutItems(props.widgets)
+  if (!sameLayout(localLayout.value, nextLayout)) {
+    localLayout.value = nextLayout
+  }
+}
+
+watch(
+  () => props.widgets.map(widget => ({
+    id: widget.id,
+    x: widget.x,
+    y: widget.y,
+    w: widget.w,
+    h: widget.h
+  })),
+  () => {
+    if (!isInteracting.value) {
+      syncLocalLayoutFromWidgets()
+    }
+  },
+  { immediate: true, deep: true }
+)
+
+const renderedWidgets = computed(() => {
+  const layoutById = new Map(localLayout.value.map(item => [String(item.i), item]))
+  return props.widgets.map(widget => {
+    const layoutItem = layoutById.get(String(widget.id)) || {
+      x: Number(widget.x || 0),
+      y: Number(widget.y || 0),
+      w: Number(widget.w || 1),
+      h: Number(widget.h || 1),
+      i: widget.id
+    }
+    return { widget, layoutItem }
+  })
+})
 
 const setWidgetRef = (id, el) => {
   if (el) {
@@ -91,12 +147,15 @@ const handleDrop = (event) => {
   emit('drop-card', { metricCardId, x: targetColumn })
 }
 
-const onLayoutUpdated = (newLayout) => {
-  const mapped = newLayout.map(item => ({ i: item.i, x: item.x, y: item.y, w: item.w, h: item.h }))
-  emit('layout-change', mapped)
-}
+const normalizeLayout = (layoutItems = []) => layoutItems.map(item => ({
+  i: item.i,
+  x: Number(item.x),
+  y: Number(item.y),
+  w: Number(item.w),
+  h: Number(item.h)
+}))
 
-const onResized = (() => {
+const resizeCharts = (() => {
   let timer = null
   return () => {
     clearTimeout(timer)
@@ -108,9 +167,27 @@ const onResized = (() => {
   }
 })()
 
-const handleDragStart = (event, card) => {
-  event.dataTransfer.effectAllowed = 'copy'
-  event.dataTransfer.setData('application/x-metric-card', String(card.id))
+const onLayoutUpdated = (newLayout) => {
+  const nextLayout = normalizeLayout(newLayout)
+  if (!sameLayout(toLayoutItems(props.widgets), nextLayout)) {
+    emit('layout-change', nextLayout)
+  }
+}
+
+const handleInteractionMove = () => {
+  isInteracting.value = true
+}
+
+const handleInteractionResize = () => {
+  isInteracting.value = true
+  resizeCharts()
+}
+
+const handleInteractionEnd = () => {
+  isInteracting.value = false
+  nextTick(() => {
+    resizeCharts()
+  })
 }
 
 onUnmounted(() => {

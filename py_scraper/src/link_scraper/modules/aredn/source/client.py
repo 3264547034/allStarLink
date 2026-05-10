@@ -70,8 +70,8 @@ class ArednClient:
 
     async def _request_json_with_retries(self) -> Optional[dict | list]:
         for attempt in range(self.network_config.max_retries):
-            session = await self._get_session()
             try:
+                session = await self._get_session()
                 async with session.get(self.source_config.online_json_url, proxy=self._proxy_url()) as response:
                     if response.status == 429:
                         logger.warning(

@@ -151,23 +151,21 @@ const handleDelete = async (row) => {
 const openAnalysis = (row) => router.push(`/metrics/analyze/metric/${row.id}`)
 </script>
 
+<style>
+@import '@/views/metrics/metrics-common.css';
+</style>
+
 <style scoped>
 .metric-page { display: grid; gap: 20px; }
 .page-header { display: flex; gap: 16px; align-items: flex-start; }
 .header-copy { flex: 1; min-width: 0; }
-.page-eyebrow { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary-color); }
 .page-header h2 { margin: 0 0 6px; font-size: 30px; }
 .page-header span { color: var(--text-secondary); }
-.panel-shell { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 680px; padding: 22px; background: rgba(15,23,42,.88); border: 1px solid rgba(148,163,184,.16); border-radius: 24px; box-shadow: var(--shadow-md); backdrop-filter: blur(14px); }
+.panel-shell { display: flex; flex-direction: column; gap: 18px; min-height: 680px; padding: 22px; background: var(--bg-card); border: 1px solid var(--border-secondary); border-radius: 24px; box-shadow: var(--shadow-md); }
 .toolbar-row { display: grid; gap: 12px; min-width: 0; }
 .toolbar-grid { display: grid; grid-template-columns: minmax(0, 0.88fr) 188px 150px; gap: 12px; min-width: 0; }
 .primary-actions { display: flex; justify-content: flex-end; }
 .definitions-table { flex: 1; min-width: 0; }
-.title-cell { display: grid; gap: 3px; }
-.title-cell strong { color: var(--text-primary); }
-.title-cell span { color: var(--text-secondary); font-size: 12px; }
-.action-row { display: flex; align-items: center; gap: 8px; white-space: normal; flex-wrap: wrap; }
-.pagination-shell { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 8px; }
 @media (max-width: 1280px) { .toolbar-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 768px) { .page-header { flex-direction: column; align-items: stretch; } .toolbar-grid { grid-template-columns: 1fr; } .primary-actions { justify-content: flex-start; } }
 </style>

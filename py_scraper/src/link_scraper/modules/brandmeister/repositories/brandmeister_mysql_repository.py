@@ -55,11 +55,19 @@ class BrandMeisterMySQLRepository:
         INSERT INTO ods_bm_device_online_count_all_1h
         (batch_no, snapshot_time, device_type, count)
         VALUES (:batch_no, :snapshot_time, :device_type, :count)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            count = VALUES(count)
     """
     ODS_MASTER_INSERT_SQL = """
         INSERT INTO ods_bm_master_all_1h
         (batch_no, snapshot_time, master_id, country, address, connections)
         VALUES (:batch_no, :snapshot_time, :master_id, :country, :address, :connections)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            country = VALUES(country),
+            address = VALUES(address),
+            connections = VALUES(connections)
     """
     ODS_DEVICE_INSERT_SQL = """
         INSERT INTO ods_bm_device_all_1h
@@ -71,6 +79,30 @@ class BrandMeisterMySQLRepository:
                 :firmware, :terminal_type, :agent, :tx, :rx, :colorcode, :status_code,
                 :status_text, :master_id, :country, :lat, :lon, :city, :website, :pep,
                 :agl, :priorityDescription, :description, :extra, :connection_info)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            callsign = VALUES(callsign),
+            hardware = VALUES(hardware),
+            firmware = VALUES(firmware),
+            terminal_type = VALUES(terminal_type),
+            agent = VALUES(agent),
+            tx = VALUES(tx),
+            rx = VALUES(rx),
+            colorcode = VALUES(colorcode),
+            status_code = VALUES(status_code),
+            status_text = VALUES(status_text),
+            master_id = VALUES(master_id),
+            country = VALUES(country),
+            lat = VALUES(lat),
+            lon = VALUES(lon),
+            city = VALUES(city),
+            website = VALUES(website),
+            pep = VALUES(pep),
+            agl = VALUES(agl),
+            priorityDescription = VALUES(priorityDescription),
+            description = VALUES(description),
+            extra = VALUES(extra),
+            connection_info = VALUES(connection_info)
     """
     ODS_CLUSTER_INSERT_SQL = """
         INSERT INTO ods_bm_cluster_all_1h
@@ -78,16 +110,34 @@ class BrandMeisterMySQLRepository:
          repeatersOnly, connections)
         VALUES (:batch_no, :snapshot_time, :cluster_id, :name, :master_id, :country,
                 :talkgroup, :repeatersOnly, :connections)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            name = VALUES(name),
+            master_id = VALUES(master_id),
+            country = VALUES(country),
+            talkgroup = VALUES(talkgroup),
+            repeatersOnly = VALUES(repeatersOnly),
+            connections = VALUES(connections)
     """
     ODS_TALKGROUP_INSERT_SQL = """
         INSERT INTO ods_bm_talkgroup_all_1h
         (batch_no, snapshot_time, tg_id, name, connections, country, connection_info)
         VALUES (:batch_no, :snapshot_time, :tg_id, :name, :connections, :country, :connection_info)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            name = VALUES(name),
+            connections = VALUES(connections),
+            country = VALUES(country),
+            connection_info = VALUES(connection_info)
     """
     ODS_RELATION_INSERT_SQL = """
         INSERT INTO ods_bm_talkgroup_device_relation_all_1h
         (batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source)
         VALUES (:batch_no, :snapshot_time, :tg_id, :device_id, :slot, :relation_type, :source)
+        ON DUPLICATE KEY UPDATE
+            snapshot_time = VALUES(snapshot_time),
+            relation_type = VALUES(relation_type),
+            source = VALUES(source)
     """
 
     # ── MySQL DIM 表 UPSERT 设置 ────────────────────────────────────
@@ -195,6 +245,26 @@ class BrandMeisterMySQLRepository:
                 await self.mysql_manager.execute_many(
                     self.DIM_DEVICE_UPSERT_SQL, device_dim_rows[i:i + self.BATCH_SIZE],
                 )
+            await self.mark_devices_offline_except([int(row["node_id"]) for row in device_dim_rows])
+
+    async def mark_devices_offline_except(self, online_node_ids: list[int]) -> None:
+        """将不在本轮设备快照中的 BM 设备标记为离线。"""
+        if not online_node_ids:
+            return
+
+        placeholders = ", ".join(f":node_id_{i}" for i in range(len(online_node_ids)))
+        params = {f"node_id_{i}": node_id for i, node_id in enumerate(online_node_ids)}
+        sql = f"""
+            UPDATE dim_bm_device
+            SET online = 0
+            WHERE online = 1
+              AND node_id NOT IN ({placeholders})
+        """
+        await self.mysql_manager.execute_statement(sql, params)
+        logger.info(
+            "brandmeister.device_master: dim_bm_device offline marked online_devices=%s",
+            len(online_node_ids),
+        )
 
     # ── persist_cluster_snapshot ───────────────────────────────────
 
@@ -478,9 +548,9 @@ class BrandMeisterMySQLRepository:
             "hardware": d.hardware,
             "firmware": d.firmware,
             "terminal_type": d.terminal_type,
-            "country": d.country,
-            "continent": d.continent,
-            "city": d.city,
+            "country": self._empty_to_none(d.country),
+            "continent": self._empty_to_none(d.continent),
+            "city": self._empty_to_none(d.city),
             "online": d.online,
             "agent": d.agent,
             "tx": d.tx,
@@ -500,6 +570,15 @@ class BrandMeisterMySQLRepository:
         }
 
     # ── 静态工具 ───────────────────────────────────────────────────
+
+    @staticmethod
+    def _empty_to_none(value):
+        """将空白文本归一化为 None。"""
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @staticmethod
     def _parse_start_time(r: BrandMeisterRelationSnapshot) -> datetime:

@@ -23,6 +23,7 @@ class ArednRecordMapper:
         return ArednOnlineCountRecord(
             count=count.count,
             timestamp=count.timestamp,
+            batch_no=int(count.batch_no) if count.batch_no else 0,
         )
 
     @staticmethod

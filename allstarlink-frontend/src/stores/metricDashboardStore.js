@@ -17,10 +17,10 @@ const createWidgetId = () => `dashboard_widget_${Date.now()}_${Math.random().toS
 
 const resolveWidgetSize = (sourceConfig) => {
   const renderType = sourceConfig?.renderType || 'pivot'
-  if (renderType === 'pie') return { w: 4, h: 4, minW: 3, minH: 3 }
-  if (renderType === 'line' || renderType === 'bar') return { w: 6, h: 4, minW: 4, minH: 3 }
-  if (renderType === 'metric') return { w: 3, h: 2, minW: 2, minH: 2 }
-  return { w: 6, h: 5, minW: 4, minH: 3 }
+  if (renderType === 'pie') return { w: 1, h: 1, minW: 1, minH: 1 }
+  if (renderType === 'line' || renderType === 'bar') return { w: 1, h: 1, minW: 1, minH: 1 }
+  if (renderType === 'metric') return { w: 1, h: 1, minW: 1, minH: 1 }
+  return { w: 1, h: 1, minW: 1, minH: 1 }
 }
 
 const buildResultBundle = (response) => ({
@@ -45,6 +45,7 @@ const normalizeWidget = (item, cardDetail) => {
     minW: size.minW,
     minH: size.minH,
     title: item.title || cardDetail?.nameZh || cardDetail?.name || `#${item.cardId}`,
+    rgb: item.rgb || '#87CEEB',
     sourceConfig,
     cardDetail,
     metricDetail: null,
@@ -166,7 +167,8 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         y: w.y,
         w: w.w,
         h: w.h,
-        title: w.title
+        title: w.title,
+        rgb: w.rgb
       })))
       await updateDashboard(this.currentDashboardId, {
         title: this.currentDashboard?.title || '',
@@ -268,6 +270,7 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         minW: size.minW,
         minH: size.minH,
         title: card?.nameZh || card?.name || `#${card?.id || ''}`,
+        rgb: '#87CEEB',
         sourceConfig,
         cardDetail: card,
         metricDetail: null,
@@ -282,7 +285,7 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
     updateWidgetLayout(layoutItems = []) {
       const nextById = new Map(layoutItems.map(item => [String(item.i), item]))
       let changed = false
-      this.widgets = this.widgets.map(widget => {
+      const nextWidgets = this.widgets.map(widget => {
         const next = nextById.get(String(widget.id))
         if (!next) return widget
         const x = Number(next.x)
@@ -291,10 +294,12 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         const h = Number(next.h)
         if (widget.x !== x || widget.y !== y || widget.w !== w || widget.h !== h) {
           changed = true
+          return { ...widget, x, y, w, h }
         }
-        return { ...widget, x, y, w, h }
+        return widget
       })
       if (changed) {
+        this.widgets = nextWidgets
         this.layoutDirty = true
       }
     },
@@ -303,6 +308,14 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
       const widget = this.widgets.find(w => w.id === widgetId)
       if (widget) {
         widget.title = title
+        this.layoutDirty = true
+      }
+    },
+
+    updateWidgetColor(widgetId, rgb) {
+      const widget = this.widgets.find(w => w.id === widgetId)
+      if (widget && widget.rgb !== rgb) {
+        widget.rgb = rgb
         this.layoutDirty = true
       }
     },

@@ -333,6 +333,7 @@ const chartOption = computed(() => {
         }))
 
     return {
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'item' },
       legend: { top: 0 },
       series: [
@@ -353,6 +354,7 @@ const chartOption = computed(() => {
   const echartsType = chartType.value === 'bar' ? 'bar' : 'line'
   if (!seriesField) {
     return {
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'axis' },
       grid: { left: 24, right: 24, top: props.compact ? 18 : 36, bottom: 24, containLabel: true },
       xAxis: {
@@ -383,6 +385,7 @@ const chartOption = computed(() => {
   const seriesNames = [...new Set(rows.map((row) => row[seriesField]))]
 
   return {
+    backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
     legend: { top: props.compact ? 0 : 0 },
     grid: { left: 24, right: 24, top: props.compact ? 30 : 48, bottom: 24, containLabel: true },
@@ -462,6 +465,7 @@ const handleChartClick = (params) => {
   gap: 12px;
   padding: 0;
   min-height: 0;
+  height: 100%;
 }
 
 .panel-head {
@@ -505,13 +509,24 @@ const handleChartClick = (params) => {
 
 .result-panel.compact .result-empty,
 .result-panel.compact .result-loading {
-  min-height: 220px;
+  min-height: 0;
+  height: 100%;
 }
 
 .table-mode {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
   min-height: 0;
+}
+
+/* 使 el-table 填满网格单元格并启用内部滚动 */
+.table-mode :deep(.el-table) {
+  height: 100%;
+}
+
+.table-mode :deep(.el-table__body-wrapper) {
+  overflow-y: auto;
 }
 
 .table-toolbar {
@@ -570,12 +585,14 @@ const handleChartClick = (params) => {
 
 .chart-mode,
 .chart-shell {
+  height: 360px;
   min-height: 360px;
 }
 
 .result-panel.compact .chart-mode,
 .result-panel.compact .chart-shell {
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
 .chart-canvas {
@@ -584,7 +601,7 @@ const handleChartClick = (params) => {
 
 .result-panel.compact .chart-canvas {
   height: 100%;
-  min-height: 260px;
+  min-height: 0;
 }
 
 @media (max-width: 768px) {

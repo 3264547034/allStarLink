@@ -7,7 +7,11 @@
       "mcp__chrome-devtools__click",
       "mcp__chrome-devtools__take_screenshot",
       "mcp__chrome-devtools__navigate_page",
-      "mcp__chrome-devtools__press_key"
+      "mcp__chrome-devtools__press_key",
+      "Bash(mysql *)",
+      "Bash(python *)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)"
     ],
     "deny": [],
     "ask": []
