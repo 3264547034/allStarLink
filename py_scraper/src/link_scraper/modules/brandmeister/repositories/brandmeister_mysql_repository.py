@@ -378,13 +378,13 @@ class BrandMeisterMySQLRepository:
     # ── load 方法（从 MySQL 读取 ODS 数据） ──────────────────────────
 
     async def load_device_snapshots(self, batch_no: str) -> list[BrandMeisterDeviceSnapshot]:
-        rows = await self.clickhouse_manager.query(
+        rows = await self.mysql_manager.execute_query(
             """SELECT batch_no, snapshot_time, node_id, callsign, device_type, hardware, firmware,
                       terminal_type, country, city, agent, tx, rx, colorcode, status_code,
                       status_text, master_id, lat, lon, website, pep, agl,
                       priorityDescription, description, extra
                FROM ods_bm_device_all_1h
-               WHERE batch_no = {batch_no:Int64}""",
+               WHERE batch_no = :batch_no""",
             {"batch_no": int(batch_no)},
         ) or []
         return [
@@ -419,10 +419,10 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_master_snapshots(self, batch_no: str) -> list[BrandMeisterMasterSnapshot]:
-        rows = await self.clickhouse_manager.query(
+        rows = await self.mysql_manager.execute_query(
             """SELECT batch_no, snapshot_time, master_id, country, address, connections
                FROM ods_bm_master_all_1h
-               WHERE batch_no = {batch_no:Int64}""",
+               WHERE batch_no = :batch_no""",
             {"batch_no": int(batch_no)},
         ) or []
         return [
@@ -438,11 +438,11 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_cluster_snapshots(self, batch_no: str) -> list[BrandMeisterClusterSnapshot]:
-        rows = await self.clickhouse_manager.query(
+        rows = await self.mysql_manager.execute_query(
             """SELECT batch_no, snapshot_time, cluster_id, name, master_id, country,
                       talkgroup, repeatersOnly, connections
                FROM ods_bm_cluster_all_1h
-               WHERE batch_no = {batch_no:Int64}""",
+               WHERE batch_no = :batch_no""",
             {"batch_no": int(batch_no)},
         ) or []
         return [
@@ -461,10 +461,10 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_talkgroup_snapshots(self, batch_no: str) -> list[BrandMeisterTalkgroupSnapshot]:
-        rows = await self.clickhouse_manager.query(
+        rows = await self.mysql_manager.execute_query(
             """SELECT batch_no, snapshot_time, tg_id, name, connections, country
                FROM ods_bm_talkgroup_all_1h
-               WHERE batch_no = {batch_no:Int64}""",
+               WHERE batch_no = :batch_no""",
             {"batch_no": int(batch_no)},
         ) or []
         return [
@@ -480,10 +480,10 @@ class BrandMeisterMySQLRepository:
         ]
 
     async def load_talkgroup_device_relations(self, batch_no: str) -> list[BrandMeisterRelationSnapshot]:
-        rows = await self.clickhouse_manager.query(
+        rows = await self.mysql_manager.execute_query(
             """SELECT batch_no, snapshot_time, tg_id, device_id, slot, relation_type, source
                FROM ods_bm_talkgroup_device_relation_all_1h
-               WHERE batch_no = {batch_no:Int64}""",
+               WHERE batch_no = :batch_no""",
             {"batch_no": int(batch_no)},
         ) or []
         return [

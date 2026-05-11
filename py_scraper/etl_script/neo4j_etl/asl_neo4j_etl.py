@@ -21,9 +21,6 @@ class AslNeo4jEtl:
 
     def __init__(self, runtime: Neo4jEtlRuntime) -> None:
         self.runtime = runtime
-        self.mysql = runtime.context.relational_storage_manager
-        self.neo4j = runtime.context.graph_storage_manager
-        self.task_repository = runtime.task_repository
 
     async def run(
         self,
@@ -36,10 +33,8 @@ class AslNeo4jEtl:
 
         logger.info("asl_neo4j_etl: 任务开始")
 
-        # 1. Resolve the latest successful graph batch.
-        # 2. Resolve missing ODS batches in ascending order.
-        # 3. Replay each batch independently for clear failure boundaries.
-        latest_success = await self.runtime.latest_success_batch("allstarlink", "node_topology")
+        latest_success = await self.runtime.query_success_batches("allstarlink", "node_topology")
+        latest_success = latest_success[0] if latest_success else None
         pending_batches = await self._load_pending_batches(latest_success, from_batch, to_batch, limit)
 
         logger.info(
@@ -65,36 +60,30 @@ class AslNeo4jEtl:
     ) -> list[str]:
         """Load distinct ODS batches that still need Neo4j replay."""
 
-        # 1. Only use ODS rows with connection_info.
-        # 2. Allow manual range override.
-        # 3. Keep ascending order to preserve temporal consistency.
-        conditions = ["connection_info IS NOT NULL"]
-        params: dict[str, object] = {}
+        current_batch_no = datetime.now().strftime("%Y%m%d%H")
+        conditions = ["connection_info IS NOT NULL", "batch_no < %s"]
+        params = [int(current_batch_no)]
         if latest_success and not from_batch:
-            conditions.append("batch_no > :latest_success")
-            params["latest_success"] = int(latest_success)
+            conditions.append("batch_no > %s")
+            params.append(int(latest_success))
         if from_batch:
-            conditions.append("batch_no >= :from_batch")
-            params["from_batch"] = int(from_batch)
+            conditions.append("batch_no >= %s")
+            params.append(int(from_batch))
         if to_batch:
-            conditions.append("batch_no <= :to_batch")
-            params["to_batch"] = int(to_batch)
+            conditions.append("batch_no <= %s")
+            params.append(int(to_batch))
         limit_sql = ""
         if limit:
-            limit_sql = " LIMIT :limit"
-            params["limit"] = int(limit)
-        rows = await self.mysql.execute_query(
-            f"""
+            limit_sql = " LIMIT %s"
+            params.append(int(limit))
+        sql = f"""
             SELECT DISTINCT batch_no
             FROM ods_asl_node_detail
             WHERE {' AND '.join(conditions)}
             ORDER BY batch_no ASC
             {limit_sql}
-            """,
-            params,
-        )
-        if rows is None:
-            raise RuntimeError("load asl pending batches failed")
+        """
+        rows = await self.runtime.mysql.fetch_all(sql, tuple(params))
         return [str(row["batch_no"]) for row in rows]
 
     async def _replay_batch(self, batch_no: str) -> None:
@@ -102,14 +91,11 @@ class AslNeo4jEtl:
 
         logger.info("asl_neo4j_etl: 批次开始 batch_no=%s", batch_no)
         try:
-            # 1. Load ODS details for this batch.
-            # 2. Build graph nodes and deduplicated relations.
-            # 3. Write nodes first, then relations.
             details = await self._load_batch_details(batch_no)
             nodes, relations = self._build_graph_payload(details, batch_no)
             await self._upsert_nodes(nodes)
             await self._upsert_relations(relations)
-            await self.task_repository.mark_success(batch_no, "allstarlink", "node_topology")
+            await self._mark_success(batch_no)
             logger.info(
                 "asl_neo4j_etl: 批次完成 batch_no=%s details=%s nodes=%s relations=%s",
                 batch_no,
@@ -118,29 +104,22 @@ class AslNeo4jEtl:
                 len(relations),
             )
         except Exception as exc:
-            await self.task_repository.mark_failed(
-                batch_no,
-                "allstarlink",
-                "node_topology",
-                f"{type(exc).__name__}: {exc}",
-            )
+            await self._mark_failed(batch_no, str(exc))
             logger.exception("asl_neo4j_etl: 批次失败 batch_no=%s", batch_no)
 
     async def _load_batch_details(self, batch_no: str) -> list[dict]:
         """Load ODS details used to rebuild ASL topology."""
 
-        rows = await self.mysql.execute_query(
+        rows = await self.runtime.mysql.fetch_all(
             """
             SELECT node_id, node_type, callsign, tone, site_name, is_active, last_seen,
                    latitude, longitude, apprptuptime, total_keyups, total_tx_time,
                    current_link_count, linked_nodes, batch_no, connection_info
             FROM ods_asl_node_detail
-            WHERE batch_no = :batch_no
+            WHERE batch_no = %s
             """,
-            {"batch_no": int(batch_no)},
+            (int(batch_no),),
         )
-        if rows is None:
-            raise RuntimeError(f"load asl ods batch failed, batch_no={batch_no}")
         for row in rows:
             row["linked_nodes"] = self._load_json(row.get("linked_nodes"), [])
             row["connection_info"] = self._load_json(row.get("connection_info"), {})
@@ -149,9 +128,6 @@ class AslNeo4jEtl:
     def _build_graph_payload(self, details: list[dict], batch_no: str) -> tuple[list[dict], list[dict]]:
         """Build ASL graph nodes and edges from ODS details."""
 
-        # 1. Build primary nodes from detail rows.
-        # 2. Build linked-node stubs for relation endpoints not present in ODS detail rows.
-        # 3. Deduplicate relations by unordered node pair.
         nodes_by_id: dict[str, dict] = {}
         details_by_id = {str(row["node_id"]): row for row in details}
         linked_raw_by_id: dict[str, dict] = {}
@@ -168,7 +144,9 @@ class AslNeo4jEtl:
             if node_id in nodes_by_id:
                 continue
             detail = details_by_id.get(node_id)
-            nodes_by_id[node_id] = self._detail_to_node(detail, batch_no) if detail else self._linked_stub_to_node(linked, batch_no)
+            nodes_by_id[node_id] = (
+                self._detail_to_node(detail, batch_no) if detail else self._linked_stub_to_node(linked, batch_no)
+            )
 
         relations_by_key: dict[tuple[str, str], dict] = {}
         for detail in details:
@@ -206,9 +184,7 @@ class AslNeo4jEtl:
                 "total_keyups": detail.get("total_keyups"),
                 "total_tx_time": detail.get("total_tx_time"),
                 "last_seen": (
-                    detail["last_seen"].isoformat()
-                    if hasattr(detail.get("last_seen"), "isoformat")
-                    else None
+                    detail["last_seen"].isoformat() if hasattr(detail.get("last_seen"), "isoformat") else None
                 ),
                 "active": True if detail.get("is_active") is None else bool(detail.get("is_active")),
                 "updated_at": datetime.now().isoformat(),
@@ -259,7 +235,7 @@ class AslNeo4jEtl:
         """Upsert ASL graph nodes into Neo4j."""
 
         for batch in chunked(nodes, self.NODE_BATCH_SIZE):
-            await self.neo4j.execute_write(
+            await self.runtime.neo4j.write(
                 """
                 UNWIND $nodes AS node
                 MERGE (n:Node {unique_id: node.unique_id})
@@ -273,7 +249,7 @@ class AslNeo4jEtl:
         """Upsert ASL graph relations into Neo4j."""
 
         for batch in chunked(relations, self.RELATION_BATCH_SIZE):
-            await self.neo4j.execute_write(
+            await self.runtime.neo4j.write(
                 """
                 UNWIND $connections AS conn
                 MATCH (src:Node {unique_id: conn.src_unique_id})
@@ -309,6 +285,28 @@ class AslNeo4jEtl:
             return json.loads(value)
         except (TypeError, ValueError, json.JSONDecodeError):
             return default
+
+    async def _mark_success(self, batch_no: str) -> None:
+        """Record successful batch in task table."""
+        await self.runtime.mysql.execute(
+            """
+            INSERT INTO neo4j_topology_task (batch_no, source, name, status)
+            VALUES (%s, 'allstarlink', 'node_topology', 'SUCCESS')
+            ON DUPLICATE KEY UPDATE status = 'SUCCESS', error_message = NULL, update_time = NOW()
+            """,
+            (int(batch_no),),
+        )
+
+    async def _mark_failed(self, batch_no: str, error: str) -> None:
+        """Record failed batch in task table."""
+        await self.runtime.mysql.execute(
+            """
+            INSERT INTO neo4j_topology_task (batch_no, source, name, status, error_message)
+            VALUES (%s, 'allstarlink', 'node_topology', 'FAILED', %s)
+            ON DUPLICATE KEY UPDATE status = 'FAILED', error_message = %s, update_time = NOW()
+            """,
+            (int(batch_no), error[:8000], error[:8000]),
+        )
 
 
 async def _async_main(args) -> None:

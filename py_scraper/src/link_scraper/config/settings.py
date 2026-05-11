@@ -29,15 +29,6 @@ class MySQLConfig:
 
 
 @dataclass
-class ClickHouseConfig:
-    host: str
-    port: int
-    user: str
-    password: str
-    database: str
-
-
-@dataclass
 class NetworkRuntimeConfig:
     """跨 source 共享的网络访问控制参数。"""
 
@@ -184,7 +175,6 @@ class SchedulerConfig:
 @dataclass
 class Settings:
     neo4j: Neo4jConfig
-    clickhouse: ClickHouseConfig
     redis: RedisConfig
     mysql: MySQLConfig
     network: NetworkRuntimeConfig
@@ -210,12 +200,12 @@ class Settings:
 
         return cls(
             neo4j=Neo4jConfig(
-                uri=os.getenv("NEO4J_URI", "bolt://120.55.68.52.180:7687"),
+                uri=os.getenv("NEO4J_URI", "bolt://120.55.68.52:7687"),
                 user=os.getenv("NEO4J_USER", "neo4j"),
                 password=os.getenv("NEO4J_PASSWORD", "0595"),
             ),
             redis=RedisConfig(
-                host=os.getenv("REDIS_HOST", "120.55.68.52.180"),
+                host=os.getenv("REDIS_HOST", "120.55.68.52"),
                 port=int(os.getenv("REDIS_PORT", "6379")),
                 password=os.getenv("REDIS_PASSWORD", "0595"),
                 db=int(os.getenv("REDIS_DB", "0")),
@@ -227,13 +217,6 @@ class Settings:
                 database=os.getenv("MYSQL_DATABASE", "allStarLink"),
                 charset=os.getenv("MYSQL_CHARSET", "utf8mb4"),
             ),
-            clickhouse=ClickHouseConfig(
-                host=os.getenv("CLICKHOUSE_HOST", "120.55.68.52"),
-                port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
-                user=os.getenv("CLICKHOUSE_USER", "default"),
-                password=os.getenv("CLICKHOUSE_PASSWORD", "0595"),
-                database=os.getenv("CLICKHOUSE_DATABASE", "allstarlink"),
-            ),
             network=NetworkRuntimeConfig(
                 rate_limit=int(os.getenv("RATE_LIMIT", "60")),
                 rate_limit_window=int(os.getenv("RATE_LIMIT_WINDOW", "60")),
@@ -243,7 +226,7 @@ class Settings:
                 request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.8")),
                 request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "1.0")),
                 request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
-                proxy_url=os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52.180:7890"),
+                proxy_url=os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52:7890"),
                 proxy_enabled=_read_bool_env("SCRAPER_PROXY_ENABLED", False),
             ),
             priority=PriorityConfig(
@@ -284,7 +267,7 @@ class Settings:
                     ),
                     proxy_url=os.getenv(
                         "ALLSTARLINK_PROXY_URL",
-                        os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52.180:7890"),
+                        os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52:7890"),
                     ),
                     proxy_enabled=_read_bool_env(
                         "ALLSTARLINK_PROXY_ENABLED",

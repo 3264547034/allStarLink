@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import redis.asyncio as redis
 
 from ..config.settings import Settings
-from ..database.clickhouse_manager import ClickHouseStorageManager
 from ..database.mysql_manager import RelationalStorageManager
 from ..database.neo4j_manager import GraphStorageManager
 from ..task_queue.priority_queue import RedisPriorityQueue
@@ -27,7 +26,6 @@ class AppContext:
     settings: Settings
     redis_client: redis.Redis
     relational_storage_manager: RelationalStorageManager
-    clickhouse_storage_manager: ClickHouseStorageManager
     graph_storage_manager: GraphStorageManager
     priority_queue: RedisPriorityQueue
     allstarlink_rate_limiter: RateLimiter
