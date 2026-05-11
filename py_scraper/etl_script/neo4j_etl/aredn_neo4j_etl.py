@@ -21,9 +21,6 @@ class ArednNeo4jEtl:
 
     def __init__(self, runtime: Neo4jEtlRuntime) -> None:
         self.runtime = runtime
-        self.mysql = runtime.context.relational_storage_manager
-        self.neo4j = runtime.context.graph_storage_manager
-        self.task_repository = runtime.task_repository
 
     async def run(
         self,
@@ -35,7 +32,8 @@ class ArednNeo4jEtl:
         """Execute replay from missing AREDN ODS batches to Neo4j."""
 
         logger.info("aredn_neo4j_etl: 任务开始")
-        latest_success = await self.runtime.latest_success_batch("aredn", "online_snapshot")
+        latest_success = await self.runtime.query_success_batches("aredn", "online_snapshot")
+        latest_success = latest_success[0] if latest_success else None
         pending_batches = await self._load_pending_batches(latest_success, from_batch, to_batch, limit)
         logger.info(
             "aredn_neo4j_etl: latest_success_batch=%s pending_batches=%s",
@@ -60,31 +58,30 @@ class ArednNeo4jEtl:
     ) -> list[str]:
         """Load distinct AREDN ODS batches pending for graph replay."""
 
-        conditions = ["connection_info IS NOT NULL"]
-        params: dict[str, object] = {}
+        current_batch_no = datetime.now().strftime("%Y%m%d%H")
+        conditions = ["connection_info IS NOT NULL", "batch_no < %s"]
+        params = [int(current_batch_no)]
         if latest_success and not from_batch:
-            conditions.append("batch_no > :latest_success")
-            params["latest_success"] = int(latest_success)
+            conditions.append("batch_no > %s")
+            params.append(int(latest_success))
         if from_batch:
-            conditions.append("batch_no >= :from_batch")
-            params["from_batch"] = int(from_batch)
+            conditions.append("batch_no >= %s")
+            params.append(int(from_batch))
         if to_batch:
-            conditions.append("batch_no <= :to_batch")
-            params["to_batch"] = int(to_batch)
+            conditions.append("batch_no <= %s")
+            params.append(int(to_batch))
         limit_sql = ""
         if limit:
-            limit_sql = " LIMIT :limit"
-            params["limit"] = int(limit)
-        rows = await self.mysql.execute_query(
-            f"""
+            limit_sql = " LIMIT %s"
+            params.append(int(limit))
+        sql = f"""
             SELECT DISTINCT batch_no
             FROM ods_aredn_node_online_details
             WHERE {' AND '.join(conditions)}
             ORDER BY batch_no ASC
             {limit_sql}
-            """,
-            params,
-        ) or []
+        """
+        rows = await self.runtime.mysql.fetch_all(sql, tuple(params))
         return [str(row["batch_no"]) for row in rows]
 
     async def _replay_batch(self, batch_no: str) -> None:
@@ -92,14 +89,11 @@ class ArednNeo4jEtl:
 
         logger.info("aredn_neo4j_etl: 批次开始 batch_no=%s", batch_no)
         try:
-            # 1. Load ODS details and deserialize topology JSON fields.
-            # 2. Build nodes and normalized undirected links.
-            # 3. Write nodes first and relations second.
             rows = await self._load_batch_rows(batch_no)
             nodes, links = self._build_graph_payload(rows, batch_no)
             await self._upsert_nodes(nodes)
             await self._upsert_relations(links)
-            await self.task_repository.mark_success(batch_no, "aredn", "online_snapshot")
+            await self._mark_success(batch_no)
             logger.info(
                 "aredn_neo4j_etl: 批次完成 batch_no=%s nodes=%s links=%s",
                 batch_no,
@@ -107,29 +101,20 @@ class ArednNeo4jEtl:
                 len(links),
             )
         except Exception as exc:
-            await self.task_repository.mark_failed(
-                batch_no,
-                "aredn",
-                "online_snapshot",
-                f"{type(exc).__name__}: {exc}",
-            )
+            await self._mark_failed(batch_no, str(exc))
             logger.exception("aredn_neo4j_etl: 批次失败 batch_no=%s", batch_no)
 
     async def _load_batch_rows(self, batch_no: str) -> list[dict]:
         """Load ODS rows used to rebuild AREDN graph topology."""
 
-        # 1. ODS 只读取真实存在的字段，避免把 DIM 字段误当成 ODS 字段。
-        # 2. 查询失败必须显式抛错，不能静默降级成空批次。
-        rows = await self.mysql.execute_query(
+        rows = await self.runtime.mysql.fetch_all(
             """
             SELECT name, callsign, lat, lon, mlat, mlon, interfaces, connection_info, batch_no
             FROM ods_aredn_node_online_details
-            WHERE batch_no = :batch_no
+            WHERE batch_no = %s
             """,
-            {"batch_no": int(batch_no)},
+            (int(batch_no),),
         )
-        if rows is None:
-            raise RuntimeError(f"load aredn ods batch failed, batch_no={batch_no}")
         for row in rows:
             row["interfaces"] = self._load_json(row.get("interfaces"), [])
             row["connection_info"] = self._load_json(row.get("connection_info"), {})
@@ -138,9 +123,6 @@ class ArednNeo4jEtl:
     def _build_graph_payload(self, rows: list[dict], batch_no: str) -> tuple[list[dict], list[dict]]:
         """Build AREDN graph nodes and deduplicated links from ODS rows."""
 
-        # 1. Build a lookup for normalized node names.
-        # 2. Map each row to one graph node.
-        # 3. Use normalized source-target pairs to deduplicate links.
         name_lookup: dict[str, str] = {}
         for row in rows:
             normalized = self._normalize_name(row.get("name"))
@@ -201,7 +183,7 @@ class ArednNeo4jEtl:
         """Upsert AREDN graph nodes into Neo4j."""
 
         for batch in chunked(nodes, self.NODE_BATCH_SIZE):
-            await self.neo4j.execute_write(
+            await self.runtime.neo4j.write(
                 """
                 UNWIND $nodes AS node
                 MERGE (n:Node {unique_id: node.unique_id})
@@ -229,12 +211,12 @@ class ArednNeo4jEtl:
         if not links:
             return
 
-        # 1. Validate endpoint nodes exist before writing relations.
-        # 2. Filter missing endpoints to avoid noisy failed writes.
-        unique_ids = sorted({item["src_unique_id"] for item in links} | {item["dst_unique_id"] for item in links})
+        unique_ids = sorted(
+            {item["src_unique_id"] for item in links} | {item["dst_unique_id"] for item in links}
+        )
         existing_ids: set[str] = set()
         for batch in chunked(unique_ids, self.NODE_BATCH_SIZE):
-            rows = await self.neo4j.execute_read(
+            rows = await self.runtime.neo4j.read(
                 """
                 UNWIND $unique_ids AS unique_id
                 MATCH (n:Node {unique_id: unique_id})
@@ -249,7 +231,7 @@ class ArednNeo4jEtl:
             if link["src_unique_id"] in existing_ids and link["dst_unique_id"] in existing_ids
         ]
         for batch in chunked(valid_links, self.RELATION_BATCH_SIZE):
-            await self.neo4j.execute_write(
+            await self.runtime.neo4j.write(
                 """
                 UNWIND $links AS link
                 MATCH (src:Node {unique_id: link.src_unique_id})
@@ -284,6 +266,28 @@ class ArednNeo4jEtl:
             return json.loads(value)
         except (TypeError, ValueError, json.JSONDecodeError):
             return default
+
+    async def _mark_success(self, batch_no: str) -> None:
+        """Record successful batch in task table."""
+        await self.runtime.mysql.execute(
+            """
+            INSERT INTO neo4j_topology_task (batch_no, source, name, status)
+            VALUES (%s, 'aredn', 'online_snapshot', 'SUCCESS')
+            ON DUPLICATE KEY UPDATE status = 'SUCCESS', error_message = NULL, update_time = NOW()
+            """,
+            (int(batch_no),),
+        )
+
+    async def _mark_failed(self, batch_no: str, error: str) -> None:
+        """Record failed batch in task table."""
+        await self.runtime.mysql.execute(
+            """
+            INSERT INTO neo4j_topology_task (batch_no, source, name, status, error_message)
+            VALUES (%s, 'aredn', 'online_snapshot', 'FAILED', %s)
+            ON DUPLICATE KEY UPDATE status = 'FAILED', error_message = %s, update_time = NOW()
+            """,
+            (int(batch_no), error[:8000], error[:8000]),
+        )
 
 
 async def _async_main(args) -> None:

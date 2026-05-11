@@ -8,3 +8,4 @@ from datetime import datetime
 class ArednOnlineCount:
     count: int
     timestamp: datetime
+    batch_no: str = ""
