@@ -210,12 +210,12 @@ class Settings:
 
         return cls(
             neo4j=Neo4jConfig(
-                uri=os.getenv("NEO4J_URI", "bolt://8.136.185.180:7687"),
+                uri=os.getenv("NEO4J_URI", "bolt://120.55.68.52.180:7687"),
                 user=os.getenv("NEO4J_USER", "neo4j"),
                 password=os.getenv("NEO4J_PASSWORD", "0595"),
             ),
             redis=RedisConfig(
-                host=os.getenv("REDIS_HOST", "8.136.185.180"),
+                host=os.getenv("REDIS_HOST", "120.55.68.52.180"),
                 port=int(os.getenv("REDIS_PORT", "6379")),
                 password=os.getenv("REDIS_PASSWORD", "0595"),
                 db=int(os.getenv("REDIS_DB", "0")),
@@ -243,7 +243,7 @@ class Settings:
                 request_delay_min=float(os.getenv("REQUEST_DELAY_MIN", "0.8")),
                 request_delay_max=float(os.getenv("REQUEST_DELAY_MAX", "1.0")),
                 request_timeout_seconds=float(os.getenv("REQUEST_TIMEOUT_SECONDS", "60")),
-                proxy_url=os.getenv("SCRAPER_PROXY_URL", "http://8.136.185.180:7890"),
+                proxy_url=os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52.180:7890"),
                 proxy_enabled=_read_bool_env("SCRAPER_PROXY_ENABLED", False),
             ),
             priority=PriorityConfig(
@@ -284,7 +284,7 @@ class Settings:
                     ),
                     proxy_url=os.getenv(
                         "ALLSTARLINK_PROXY_URL",
-                        os.getenv("SCRAPER_PROXY_URL", "http://8.136.185.180:7890"),
+                        os.getenv("SCRAPER_PROXY_URL", "http://120.55.68.52.180:7890"),
                     ),
                     proxy_enabled=_read_bool_env(
                         "ALLSTARLINK_PROXY_ENABLED",
