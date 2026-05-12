@@ -19,7 +19,7 @@ spring:
       keepalive-time: 120000
 
   redis:
-    host: 8.136.185.180
+    host: 120.55.68.52
     port: 6379
     password: 0595
     database: 0
@@ -34,7 +34,7 @@ spring:
       shutdown-timeout: 100ms
 
   neo4j:
-    uri: bolt://8.136.185.180:7687
+    uri: bolt://120.55.68.52:7687
     connection-timeout: 60s
     max-transaction-retry-time: 15s
     authentication:
@@ -87,8 +87,8 @@ map-tile:
   prod-base-dir: /opt/allstarlink/tiles
   prod-root-dir: /opt/allstarlink/tiles
   tile-builder-executable: tile-builder
-  trigger-service-upload-url: http://8.136.185.180:8090/upload-geojson
-  trigger-service-url: http://8.136.185.180:8090/build-batch
+  trigger-service-upload-url: http://120.55.68.52:8090/upload-geojson
+  trigger-service-url: http://120.55.68.52:8090/build-batch
   layer-name: allstarlink_points
   min-zoom: 0
   max-zoom: 14
@@ -97,7 +97,7 @@ map-tile:
 map:
   history:
     allstarlink:
-      tile-url-pattern: http://8.136.185.180:8088/data/allstarlink_{batchNo}/{z}/{x}/{y}.pbf
+      tile-url-pattern: http://120.55.68.52:8088/data/allstarlink_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: allstarlink_points
       min-zoom: 0
       max-zoom: 14
@@ -105,7 +105,7 @@ map:
       default-center-lat: 33.733476
       default-zoom: 5
     aredn:
-      tile-url-pattern: http://8.136.185.180:8088/data/aredn_{batchNo}/{z}/{x}/{y}.pbf
+      tile-url-pattern: http://120.55.68.52:8088/data/aredn_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: aredn_points
       min-zoom: 0
       max-zoom: 14
@@ -113,7 +113,7 @@ map:
       default-center-lat: 39.8283
       default-zoom: 4
     brandmeister:
-      tile-url-pattern: http://8.136.185.180:8088/data/brandmeister_{batchNo}/{z}/{x}/{y}.pbf
+      tile-url-pattern: http://120.55.68.52:8088/data/brandmeister_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: brandmeister_points
       min-zoom: 0
       max-zoom: 14

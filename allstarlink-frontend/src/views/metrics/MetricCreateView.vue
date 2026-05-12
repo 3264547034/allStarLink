@@ -334,11 +334,11 @@
               <div class="section-label">指标值字段（必选）</div>
               <el-select
                 v-model="selectedMetricField"
-                placeholder="选择一个数值字段作为指标值"
+                placeholder="选择一个字段作为指标值"
                 class="full-width"
               >
                 <el-option
-                  v-for="col in numericColumns"
+                  v-for="col in computedColumns"
                   :key="col.name"
                   :label="`${col.name} (示例值: ${col.sampleValue ?? 'null'})`"
                   :value="col.name"
@@ -450,11 +450,8 @@ const derivedSchemaLabel = computed(() => {
 
 const derivedTableLabel = computed(() => selectedParentMetric.value?.tableName || '')
 
-// 计算属性：预览结果中的列信息
+// 计算属性：预览结果中的列信息（全部展示，由用户自行选择指标值字段）
 const computedColumns = computed(() => previewResult.value?.columns || [])
-
-// 计算属性：数值类型列（可作为指标字段）
-const numericColumns = computed(() => computedColumns.value.filter(c => c.numeric))
 
 // 计算属性：自动归类的维度字段
 const autoDimensionFields = computed(() =>
@@ -478,9 +475,9 @@ const handlePreview = async () => {
     })
     if (res.valid) {
       previewResult.value = res
-      const numericCols = numericColumns.value
-      if (numericCols.length > 0) {
-        selectedMetricField.value = numericCols[0].name
+      const cols = computedColumns.value
+      if (cols.length > 0) {
+        selectedMetricField.value = cols[0].name
       }
       ElMessage.success('SQL 预览成功')
     } else {

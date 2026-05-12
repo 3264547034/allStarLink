@@ -98,7 +98,7 @@ public class MetricSqlPreviewServiceImpl implements MetricSqlPreviewService {
                         .build();
             }
 
-            log.info("SQL preview completed, schemaId={}, columnCount={}, rowCount={}",
+            log.info("SQL preview completed,previewSq={} schemaId={}, columnCount={}, rowCount={}",previewSql,
                     request.getSchemaId(), columns.size(), sampleData.size());
 
             return SqlPreviewResponse.builder()
@@ -135,6 +135,10 @@ public class MetricSqlPreviewServiceImpl implements MetricSqlPreviewService {
      */
     private String buildPreviewSql(String sql, int limit) {
         String trimmedSql = sql.trim();
+        // 去除末尾分号，避免追加 LIMIT 后导致语法错误。
+        if (trimmedSql.endsWith(";")) {
+            trimmedSql = trimmedSql.substring(0, trimmedSql.length() - 1).trim();
+        }
         String upperSql = trimmedSql.toUpperCase();
 
         // 1. ClickHouse 语法：支持 SAMPLE 关键字，需要特殊处理。
@@ -143,18 +147,18 @@ public class MetricSqlPreviewServiceImpl implements MetricSqlPreviewService {
         }
 
         // 2. 处理已有的 LIMIT 子句，避免多层嵌套。
+        //    仅当 LIMIT 不在子查询内时替换，否则跳过（由后续逻辑追加外层 LIMIT）。
         int limitIndex = upperSql.lastIndexOf("LIMIT");
         if (limitIndex > 0) {
-            return trimmedSql.substring(0, limitIndex).trim() + " LIMIT " + limit;
+            String afterLimit = trimmedSql.substring(limitIndex);
+            if (!afterLimit.contains(")")) {
+                return trimmedSql.substring(0, limitIndex).trim() + " LIMIT " + limit;
+            }
         }
 
         // 3. 处理已有的 ORDER BY 子句。
-        int orderByIndex = upperSql.lastIndexOf("ORDER BY");
-        int groupByIndex = upperSql.lastIndexOf("GROUP BY");
-
-        // ORDER BY 在 GROUP BY 之后的情况（如 GROUP BY ... HAVING ... ORDER BY ...）
-        if (orderByIndex > groupByIndex && groupByIndex > 0) {
-            return trimmedSql.substring(0, orderByIndex).trim() + " LIMIT " + limit + " " + trimmedSql.substring(orderByIndex);
+        if (upperSql.contains("ORDER BY")) {
+            return trimmedSql + " LIMIT " + limit;
         }
 
         // 4. 直接追加 LIMIT。

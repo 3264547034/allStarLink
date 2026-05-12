@@ -180,11 +180,17 @@ const inferColumnsFromResult = () => {
   const columns = props.resultBundle?.result?.columns || []
 
   if (Array.isArray(columns) && columns.length > 0) {
-    return columns.map((column) => ({
-      field: column.field || column.name || column.columnName,
-      label: column.label || column.name || column.field || column.columnName,
-      align: column.type === 'NUMBER' ? 'right' : 'left'
-    })).filter((item) => item.field)
+    return columns.map((column) => {
+      const field = column.field || column.prop || column.name || column.columnName
+      const isValueField = field === metricValueFieldName.value
+      return {
+        field,
+        label: isValueField && props.metric?.nameZh
+          ? props.metric.nameZh
+          : (column.label || column.name || column.field || column.prop || column.columnName),
+        align: column.type === 'NUMBER' ? 'right' : 'left'
+      }
+    }).filter((item) => item.field)
   }
 
   if (rows.length === 0) {
@@ -193,7 +199,9 @@ const inferColumnsFromResult = () => {
 
   return Object.keys(rows[0]).map((key) => ({
     field: key,
-    label: key,
+    label: key === metricValueFieldName.value && props.metric?.nameZh
+      ? props.metric.nameZh
+      : key,
     align: key === metricValueFieldName.value ? 'right' : 'left'
   }))
 }
