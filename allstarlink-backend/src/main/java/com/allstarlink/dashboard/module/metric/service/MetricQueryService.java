@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.model.request.MetricExecuteReques
 /**
  * 指标查询服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetricQueryService {
 

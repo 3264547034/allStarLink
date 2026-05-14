@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.support.MetricErrorCode;
 /**
  * 指标类型枚举。
  *
- * @author Codex
+ * @author Melody
  */
 public enum MetricTypeEnum {
 

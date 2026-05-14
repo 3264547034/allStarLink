@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 指标执行前归一化后的查询上下文。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricResolvedQuery {

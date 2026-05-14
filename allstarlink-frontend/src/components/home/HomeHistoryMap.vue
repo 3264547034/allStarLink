@@ -190,8 +190,6 @@
       </el-table>
     </div>
 
-    <!-- 节点信息弹窗 -->
-    <NodeInfoDialog ref="nodeInfoDialogRef" />
   </el-card>
 </template>
 
@@ -201,11 +199,11 @@ import maplibregl from 'maplibre-gl'
 import { LineLayer, ScatterplotLayer } from '@deck.gl/layers'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import NodeInfoDialog from '@/components/NodeInfoDialog.vue'
 import {
   getAllEdges,
   getHistoryBatches,
   getNetworkByNode,
+  getNodeInfo,
   getSubgraphByNode,
   getTileMeta,
   getTopConnectedNodes,
@@ -250,7 +248,7 @@ const SOURCE_OPTIONS = [
 ]
 
 const mapRef = ref(null)
-const nodeInfoDialogRef = ref(null)
+const currentPopup = ref(null)
 const currentSource = ref(SOURCE_OPTIONS[0].code)
 const availableBatchItems = ref([])
 const selectedBatchNo = ref('')
@@ -906,7 +904,47 @@ function resolveClickedNodeId(event) {
   }
 
   const properties = features[0].properties || {}
-  return properties.nodeId || properties.nodeid || null
+  const nodeId = properties.nodeId || properties.nodeid || null
+  if (!nodeId) {
+    return null
+  }
+
+  /* 获取要素坐标用于弹窗定位 */
+  let coordinates = null
+  const geometry = features[0].geometry
+  if (geometry && geometry.type === 'Point') {
+    coordinates = geometry.coordinates.slice()
+  } else if (event.lngLat) {
+    coordinates = [event.lngLat.lng, event.lngLat.lat]
+  }
+
+  return { nodeId, coordinates }
+}
+
+function buildPopupContent(data) {
+  if (!data) return '<div class="popup-error">无节点信息</div>'
+
+  const rows = []
+
+  const addRow = (label, value) => {
+    if (value !== null && value !== undefined && value !== '') {
+      rows.push(`<div class="popup-row"><span class="popup-label">${label}</span><span class="popup-value">${value}</span></div>`)
+    }
+  }
+
+  addRow('节点 ID', data.nodeId)
+  addRow('呼号', data.callsign)
+  addRow('名称', data.siteName || data.name)
+  addRow('位置', data.location)
+  addRow('国家', data.country)
+  addRow('频率', data.frequency)
+  addRow('亚音频', data.tone)
+  addRow('连接数', data.connections)
+  addRow('最后在线', data.lastSeen)
+  addRow('硬件', data.hardware)
+  addRow('固件版本', data.firmware || data.firmwareVersion)
+
+  return `<div class="popup-content">${rows.join('')}</div>`
 }
 
 function bindMapEvents() {
@@ -915,25 +953,55 @@ function bindMapEvents() {
   }
 
   mapInstance.on('click', async (event) => {
-    const nodeId = resolveClickedNodeId(event)
-    if (!nodeId) {
+    const feature = resolveClickedNodeId(event)
+    if (!feature || !feature.nodeId) {
       clearFocusLayers()
       statusMessage.value = '已退出节点聚焦，恢复普通地图浏览。'
       return
     }
 
-    /* 1. 打开节点信息弹窗 */
-    if (nodeInfoDialogRef.value) {
-      nodeInfoDialogRef.value.open(currentSource.value, nodeId)
+    const { nodeId, coordinates } = feature
+
+    /* 1. 关闭已有弹窗 */
+    if (currentPopup.value) {
+      currentPopup.value.remove()
+      currentPopup.value = null
     }
 
-    /* 2. 加载节点拓扑 */
+    /* 2. 创建 MapLibre Popup 显示加载状态 */
+    if (coordinates) {
+      const popup = new maplibregl.Popup({
+        closeButton: true,
+        closeOnClick: false,
+        maxWidth: '360px',
+        className: 'node-info-popup'
+      })
+        .setLngLat(coordinates)
+        .setHTML('<div class="popup-loading">加载中...</div>')
+        .addTo(mapInstance)
+      currentPopup.value = popup
+    }
+
+    /* 3. 获取节点详情并更新弹窗内容 */
+    try {
+      const data = await getNodeInfo(currentSource.value, nodeId)
+      if (currentPopup.value) {
+        currentPopup.value.setHTML(buildPopupContent(data))
+      }
+    } catch (error) {
+      console.error('获取节点信息失败:', error)
+      if (currentPopup.value) {
+        currentPopup.value.setHTML('<div class="popup-error">加载节点信息失败</div>')
+      }
+    }
+
+    /* 4. 加载节点拓扑 */
     await loadNodeTopology(nodeId)
   })
 
   mapInstance.on('mousemove', (event) => {
-    const nodeId = resolveClickedNodeId(event)
-    mapInstance.getCanvas().style.cursor = nodeId ? 'pointer' : ''
+    const feature = resolveClickedNodeId(event)
+    mapInstance.getCanvas().style.cursor = feature ? 'pointer' : ''
   })
 }
 
@@ -1084,13 +1152,19 @@ watch([topologyMode, subgraphHop], async ([nextMode, nextHop], [prevMode, prevHo
 })
 
 onMounted(async () => {
-  // 1. 先初始化底图和 deck 叠加层。
-  // 2. 再预加载近 7 天批次状态，用于月-日-小时控件展示“无数据 / 可生成 / 已生成”。
+  // 1. 先初始化底图和 deck 叠加层，不阻塞批次加载。
+  // 2. 再预加载近 30 天批次状态，用于月-日-小时控件展示”无数据 / 可生成 / 已生成”。
   // 3. 默认优先渲染最新已生成批次，否则选择最新可生成批次并触发构建。
   await nextTick()
-  await initMap()
+
+  // 地图初始化和批次加载互相独立，任一失败不影响另一方。
+  const mapInitPromise = initMap().catch((error) => {
+    console.error('地图初始化失败:', error)
+  })
+
   await loadAvailableBatchItems()
 
+  await mapInitPromise
   selectedBatchNo.value = latestPreferredBatchNo.value
   await renderBatch(selectedBatchNo.value)
 })
@@ -1445,5 +1519,60 @@ onBeforeUnmount(() => {
   .map-canvas {
     min-height: 500px;
   }
+}
+
+/* 节点信息弹窗 Popup 样式 */
+.node-info-popup .maplibregl-popup-content {
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+
+.node-info-popup .popup-content {
+  padding: 12px 16px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.node-info-popup .popup-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid #f0f0f0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.node-info-popup .popup-row:last-child {
+  border-bottom: none;
+}
+
+.node-info-popup .popup-label {
+  color: #888;
+  flex-shrink: 0;
+  margin-right: 12px;
+  font-size: 12px;
+}
+
+.node-info-popup .popup-value {
+  color: #333;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+  font-size: 13px;
+}
+
+.node-info-popup .popup-loading,
+.node-info-popup .popup-error {
+  padding: 24px 28px;
+  text-align: center;
+  color: #999;
+  font-size: 14px;
+}
+
+.node-info-popup .popup-error {
+  color: #e74c3c;
 }
 </style>

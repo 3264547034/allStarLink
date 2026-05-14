@@ -5,7 +5,7 @@ import com.allstarlink.dashboard.framework.errorcode.ErrorCode;
 /**
  * 指标看板错误码。
  *
- * @author Codex
+ * @author Melody
  */
 public enum DashboardErrorCode implements ErrorCode {
 

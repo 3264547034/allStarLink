@@ -22,7 +22,7 @@ import java.util.Map;
 /**
  * ClickHouse 查询执行器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class ClickHouseJdbcQueryExecutor extends AbstractJdbcQueryExecutor {

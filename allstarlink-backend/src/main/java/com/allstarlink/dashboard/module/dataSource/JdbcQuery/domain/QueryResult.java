@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 统一查询结果。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class QueryResult {

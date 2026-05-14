@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * 指标详情响应。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricDetailResponse {

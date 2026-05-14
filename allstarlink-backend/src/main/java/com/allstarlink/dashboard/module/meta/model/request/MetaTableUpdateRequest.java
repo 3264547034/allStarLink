@@ -5,7 +5,7 @@ import lombok.Data;
 /**
  * 元数据表更新请求。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetaTableUpdateRequest {

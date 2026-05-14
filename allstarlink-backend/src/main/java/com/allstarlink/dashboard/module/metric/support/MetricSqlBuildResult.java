@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * 原子指标 SQL 构造结果。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricSqlBuildResult {

@@ -251,7 +251,7 @@ class BrandMeisterNeo4jEtl:
                     d.update_time = node.update_time,
                     d.create_time = coalesce(d.create_time, node.create_time)
                 """,
-                nodes=[
+                params={"nodes": [
                     {
                         "device_type": to_int(row.get("device_type"), 0),
                         "node_id": to_int(row.get("node_id"), 0),
@@ -281,7 +281,7 @@ class BrandMeisterNeo4jEtl:
                         "update_time": row["snapshot_time"].isoformat() if hasattr(row["snapshot_time"], "isoformat") else str(row["snapshot_time"]),
                     }
                     for row in batch
-                ],
+                ]},
             )
 
     async def _upsert_master_nodes(self, rows: list[dict]) -> None:
@@ -299,7 +299,7 @@ class BrandMeisterNeo4jEtl:
                     m.update_time = node.update_time,
                     m.create_time = coalesce(m.create_time, node.create_time)
                 """,
-                nodes=[
+                params={"nodes": [
                     {
                         "master_id": to_int(row.get("master_id"), 0),
                         "country": str(row.get("country") or ""),
@@ -310,7 +310,7 @@ class BrandMeisterNeo4jEtl:
                         "update_time": row["snapshot_time"].isoformat() if hasattr(row["snapshot_time"], "isoformat") else str(row["snapshot_time"]),
                     }
                     for row in batch
-                ],
+                ]},
             )
 
     async def _upsert_cluster_nodes(self, rows: list[dict]) -> None:
@@ -331,7 +331,7 @@ class BrandMeisterNeo4jEtl:
                     c.update_time = node.update_time,
                     c.create_time = coalesce(c.create_time, node.create_time)
                 """,
-                nodes=[
+                params={"nodes": [
                     {
                         "cluster_id": to_int(row.get("cluster_id"), 0),
                         "name": str(row.get("name") or ""),
@@ -345,7 +345,7 @@ class BrandMeisterNeo4jEtl:
                         "update_time": row["snapshot_time"].isoformat() if hasattr(row["snapshot_time"], "isoformat") else str(row["snapshot_time"]),
                     }
                     for row in batch
-                ],
+                ]},
             )
 
     async def _upsert_talkgroup_nodes(self, rows: list[dict]) -> None:
@@ -363,7 +363,7 @@ class BrandMeisterNeo4jEtl:
                     tg.update_time = node.update_time,
                     tg.create_time = coalesce(tg.create_time, node.create_time)
                 """,
-                nodes=[
+                params={"nodes": [
                     {
                         "tg_id": to_int(row.get("tg_id"), 0),
                         "name": str(row.get("name") or ""),
@@ -374,7 +374,7 @@ class BrandMeisterNeo4jEtl:
                         "update_time": row["snapshot_time"].isoformat() if hasattr(row["snapshot_time"], "isoformat") else str(row["snapshot_time"]),
                     }
                     for row in batch
-                ],
+                ]},
             )
 
     @staticmethod
@@ -450,7 +450,7 @@ class BrandMeisterNeo4jEtl:
                         existing.update_time = rel.start_time
                 )
                 """,
-                relations=batch,
+                params={"relations": batch},
             )
         device_scope = [{"device_type": item["device_type"], "device_id": item["device_id"]} for item in relations]
         active_keys = [f"{item['device_type']}|{item['device_id']}|{item['master_id']}" for item in relations]
@@ -464,10 +464,12 @@ class BrandMeisterNeo4jEtl:
             SET r.end_time = $end_time,
                 r.update_time = $closed_at
             """,
-            device_scope=device_scope,
-            active_keys=active_keys,
-            end_time=self._previous_hour_iso(first["batch_no"]),
-            closed_at=first["start_time"],
+            params={
+                "device_scope": device_scope,
+                "active_keys": active_keys,
+                "end_time": self._previous_hour_iso(first["batch_no"]),
+                "closed_at": first["start_time"],
+            },
         )
 
     async def _sync_cluster_master_edges(self, relations: list[dict]) -> None:
@@ -499,7 +501,7 @@ class BrandMeisterNeo4jEtl:
                         existing.update_time = rel.start_time
                 )
                 """,
-                relations=batch,
+                params={"relations": batch},
             )
         cluster_ids = [item["cluster_id"] for item in relations if item.get("cluster_id") is not None]
         active_keys = [f"{item['cluster_id']}|{item['master_id']}" for item in relations]
@@ -513,10 +515,12 @@ class BrandMeisterNeo4jEtl:
             SET r.end_time = $end_time,
                 r.update_time = $closed_at
             """,
-            cluster_ids=cluster_ids,
-            active_keys=active_keys,
-            end_time=self._previous_hour_iso(first["batch_no"]),
-            closed_at=first["start_time"],
+            params={
+                "cluster_ids": cluster_ids,
+                "active_keys": active_keys,
+                "end_time": self._previous_hour_iso(first["batch_no"]),
+                "closed_at": first["start_time"],
+            },
         )
 
     async def _sync_talkgroup_edges(self, talkgroup: dict, relations: list[dict]) -> None:
@@ -562,7 +566,7 @@ class BrandMeisterNeo4jEtl:
                         existing.update_time = rel.start_time
                 )
                 """,
-                relations=payload,
+                params={"relations": payload},
             )
         snapshot_time = talkgroup["snapshot_time"]
         await self.runtime.neo4j.write(
@@ -573,10 +577,12 @@ class BrandMeisterNeo4jEtl:
             SET r.end_time = $end_time,
                 r.update_time = $closed_at
             """,
-            tg_id=to_int(talkgroup.get("tg_id"), 0),
-            active_device_ids=active_device_ids,
-            end_time=self._previous_hour_iso(str(talkgroup.get("batch_no") or "")),
-            closed_at=snapshot_time.isoformat() if hasattr(snapshot_time, "isoformat") else str(snapshot_time),
+            params={
+                "tg_id": to_int(talkgroup.get("tg_id"), 0),
+                "active_device_ids": active_device_ids,
+                "end_time": self._previous_hour_iso(str(talkgroup.get("batch_no") or "")),
+                "closed_at": snapshot_time.isoformat() if hasattr(snapshot_time, "isoformat") else str(snapshot_time),
+            },
         )
 
     @staticmethod

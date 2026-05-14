@@ -35,41 +35,6 @@ public class ArednHistoryMapGraphQueryStrategy extends AbstractHistoryMapGraphQu
     }
 
     @Override
-    public List<String> listAvailableBatchNos(String startBatchNo, String endBatchNo) {
-        // 1. 只按 node_type 和 batch_no 范围扫描近 7 天节点，避免拉取节点详情。
-        // 2. 同时要求经纬度非空，保证返回批次确实具备地图点位展示条件。
-        // 3. 最后只返回去重后的 batchNo，交给上层合成本地构建状态。
-        String cypher =
-                "MATCH (n:Node) " +
-                        "WHERE n.node_type = $nodeType " +
-                        "  AND n.batch_no >= $startBatchNo " +
-                        "  AND n.batch_no <= $endBatchNo " +
-                        "  AND n.lat IS NOT NULL " +
-                        "  AND n.lon IS NOT NULL " +
-                        "RETURN DISTINCT toString(n.batch_no) AS batchNo " +
-                        "ORDER BY batchNo ASC";
-        Map<String, Object> params = new LinkedHashMap<String, Object>();
-        params.put("nodeType", NODE_TYPE);
-        params.put("startBatchNo", startBatchNo);
-        params.put("endBatchNo", endBatchNo);
-        log.info("history-map neo4j query, source={}, operation=listAvailableBatchNos, cypher={}",
-                getSource().getCode(), renderCypher(cypher, params));
-
-        try (Session session = neo4jDriver.session()) {
-            List<Record> records = session.run(cypher, parameters(
-                    "nodeType", NODE_TYPE,
-                    "startBatchNo", startBatchNo,
-                    "endBatchNo", endBatchNo
-            )).list();
-            List<String> results = new ArrayList<String>(records.size());
-            for (Record record : records) {
-                results.add(asString(record, "batchNo"));
-            }
-            return results;
-        }
-    }
-
-    @Override
     public List<HistoryMapGraphEdgeDO> listEdgesByNode(String batchNo, String nodeId, int limit) {
         String uniqueId = nodeId + "_" + batchNo;
         String cypher =

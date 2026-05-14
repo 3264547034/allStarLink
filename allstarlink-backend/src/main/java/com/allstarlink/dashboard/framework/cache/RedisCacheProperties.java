@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p>Use one shared key prefix to avoid hard-coded values in business code.</p>
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @ConfigurationProperties(prefix = "framework.cache.redis")

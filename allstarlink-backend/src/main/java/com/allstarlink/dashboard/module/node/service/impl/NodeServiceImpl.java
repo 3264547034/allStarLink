@@ -16,6 +16,7 @@ import com.allstarlink.dashboard.module.node.model.vo.ArednNodeDetailVo;
 import com.allstarlink.dashboard.module.node.model.vo.ArednNodeSummaryVo;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeDetailResponse;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeSummaryResponse;
+import com.allstarlink.dashboard.module.node.model.vo.NodeSourceOverviewResponse;
 import com.allstarlink.dashboard.module.node.service.NodeService;
 import com.allstarlink.dashboard.framework.convention.PageResponse;
 import com.allstarlink.dashboard.framework.errorcode.BaseErrorCode;
@@ -23,6 +24,7 @@ import com.allstarlink.dashboard.framework.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -30,7 +32,7 @@ import java.util.stream.Collectors;
 /**
  * 节点基础查询服务实现。
  *
- * @author Codex
+ * @author Melody
  */
 @Service
 @RequiredArgsConstructor
@@ -132,6 +134,41 @@ public class NodeServiceImpl implements NodeService {
 
         // 2. 转换为接口返回对象。
         return nodeConverter.toBrandMeisterDetailResponse(dataObject);
+    }
+
+    @Override
+    public List<NodeSourceOverviewResponse> getDataSourceOverview() {
+        // 1. 查询三大数据源的节点总数和在线节点数。
+        long aslTotal = allStarLinkNodeMapper.countTotal();
+        long aslOnline = allStarLinkNodeMapper.countOnline();
+        long arednTotal = arednNodeMapper.countTotal();
+        long arednOnline = arednNodeMapper.countOnline();
+        long bmTotal = brandMeisterNodeMapper.countTotal();
+        long bmOnline = brandMeisterNodeMapper.countOnline();
+
+        // 2. 组装概览结果，计算在线节点率。
+        return Arrays.asList(
+                buildOverview("ALLSTARLINK", "AllStarLink", aslTotal, aslOnline),
+                buildOverview("AREDN", "AREDN", arednTotal, arednOnline),
+                buildOverview("BRANDMEISTER", "BrandMeister", bmTotal, bmOnline)
+        );
+    }
+
+    /**
+     * 构建单个数据源的节点概览。
+     *
+     * @param source 数据源枚举名
+     * @param sourceZh 数据源中文名
+     * @param totalNodes 总节点数
+     * @param onlineNodes 在线节点数
+     * @return 节点概览
+     */
+    private NodeSourceOverviewResponse buildOverview(String source, String sourceZh,
+                                                     long totalNodes, long onlineNodes) {
+        double onlineRate = totalNodes > 0 ? (double) onlineNodes / totalNodes : 0.0;
+        // 保留 4 位小数
+        onlineRate = Math.round(onlineRate * 10000.0) / 10000.0;
+        return new NodeSourceOverviewResponse(source, sourceZh, totalNodes, onlineNodes, onlineRate);
     }
 
     /**

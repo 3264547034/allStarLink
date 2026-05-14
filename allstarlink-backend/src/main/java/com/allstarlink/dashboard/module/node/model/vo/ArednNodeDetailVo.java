@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 /**
  * AREDN 节点详情返回对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class ArednNodeDetailVo {

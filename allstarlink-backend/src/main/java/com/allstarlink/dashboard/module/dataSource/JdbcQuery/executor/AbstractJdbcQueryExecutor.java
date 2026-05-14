@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * JDBC 查询执行器模板。
  *
- * @author Codex
+ * @author Melody
  */
 @Slf4j
 public abstract class AbstractJdbcQueryExecutor implements JdbcQueryExecutor {

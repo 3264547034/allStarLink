@@ -5,7 +5,7 @@ import com.allstarlink.dashboard.framework.errorcode.ErrorCode;
 /**
  * 指标模块错误码。
  *
- * @author Codex
+ * @author Melody
  */
 public enum MetricErrorCode implements ErrorCode {
 

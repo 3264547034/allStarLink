@@ -8,7 +8,7 @@ import com.allstarlink.dashboard.module.meta.enums.EngineType;
 /**
  * JDBC 查询执行器。
  *
- * @author Codex
+ * @author Melody
  */
 public interface JdbcQueryExecutor {
 

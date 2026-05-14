@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 通用元数据结构快照对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class SchemaMetaSnapshotDto {

@@ -242,7 +242,7 @@ class AslNeo4jEtl:
                 ON CREATE SET n = node.properties
                 ON MATCH SET n = node.properties
                 """,
-                nodes=batch,
+                params={"nodes": batch},
             )
 
     async def _upsert_relations(self, relations: list[dict]) -> None:
@@ -261,7 +261,7 @@ class AslNeo4jEtl:
                     r.active = conn.active,
                     r.batch_no = conn.batch_no
                 """,
-                connections=batch,
+                params={"connections": batch},
             )
 
     @staticmethod

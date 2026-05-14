@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * MySQL 元数据快照对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MysqlSchemaSnapshotDto {

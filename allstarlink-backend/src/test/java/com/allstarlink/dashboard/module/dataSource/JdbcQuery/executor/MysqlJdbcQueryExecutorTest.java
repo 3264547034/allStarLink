@@ -36,7 +36,7 @@ class MysqlJdbcQueryExecutorTest {
         QueryRequest request = new QueryRequest();
         request.setSchemaId(300L);
         request.setSql("select id, name from demo");
-        request.setParams(Collections.<String, Object>singletonMap("name", "codex"));
+        request.setParams(Collections.<String, Object>singletonMap("name", "Melody"));
         request.setPageNo(2);
         request.setPageSize(10);
         JdbcQueryContext context = new JdbcQueryContext();
@@ -56,7 +56,7 @@ class MysqlJdbcQueryExecutorTest {
         verify(jdbcTemplate).query(sqlCaptor.capture(), paramsCaptor.capture(), any(ResultSetExtractor.class));
         assertEquals("SELECT * FROM (select id, name from demo) jdbc_query_page_tmp LIMIT :_pageSize OFFSET :_offset",
                 sqlCaptor.getValue());
-        assertEquals("codex", paramsCaptor.getValue().get("name"));
+        assertEquals("Melody", paramsCaptor.getValue().get("name"));
         assertEquals(10, paramsCaptor.getValue().get("_pageSize"));
         assertEquals(10, paramsCaptor.getValue().get("_offset"));
         assertEquals(0L, result.getRowCount());

@@ -8,7 +8,7 @@ import com.allstarlink.dashboard.module.meta.model.response.MetaTableResponse;
 /**
  * 元数据表服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetaTableService {
 

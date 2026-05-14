@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>Register the base configuration objects required by the cache layer.</p>
  *
- * @author Codex
+ * @author Melody
  */
 @Configuration
 @EnableConfigurationProperties(RedisCacheProperties.class)

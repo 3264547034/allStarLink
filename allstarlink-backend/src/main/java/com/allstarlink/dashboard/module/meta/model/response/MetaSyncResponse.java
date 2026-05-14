@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * 元数据同步结果对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetaSyncResponse {

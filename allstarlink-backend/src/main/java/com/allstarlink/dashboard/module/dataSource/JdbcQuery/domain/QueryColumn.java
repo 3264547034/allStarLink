@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 /**
  * 查询结果列定义。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @NoArgsConstructor

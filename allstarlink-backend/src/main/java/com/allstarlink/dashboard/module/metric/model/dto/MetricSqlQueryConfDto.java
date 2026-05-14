@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * 自定义 SQL 指标结果配置。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricSqlQueryConfDto {

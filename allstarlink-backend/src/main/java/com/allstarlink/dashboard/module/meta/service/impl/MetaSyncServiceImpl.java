@@ -31,7 +31,7 @@ import java.util.Map;
 /**
  * 元数据同步服务实现。
  *
- * @author Codex
+ * @author Melody
  */
 @Service
 @RequiredArgsConstructor

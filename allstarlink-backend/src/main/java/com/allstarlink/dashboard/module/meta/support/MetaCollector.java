@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.meta.model.entity.MetaSchemaDO;
 /**
  * 元数据采集器接口。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetaCollector {
 

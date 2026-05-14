@@ -6,7 +6,7 @@ import lombok.Data;
 /**
  * 指标卡维度项配置。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricDimensionItemDto {

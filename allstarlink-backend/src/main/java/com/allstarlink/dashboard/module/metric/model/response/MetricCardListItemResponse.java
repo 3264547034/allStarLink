@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * 指标卡列表项响应。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricCardListItemResponse {

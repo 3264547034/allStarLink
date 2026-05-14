@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * 复合指标查询策略。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class CompositeMetricQueryStrategy extends AbstractMetricQueryStrategy {

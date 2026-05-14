@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 /**
  * 指标看板详情响应。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @NoArgsConstructor

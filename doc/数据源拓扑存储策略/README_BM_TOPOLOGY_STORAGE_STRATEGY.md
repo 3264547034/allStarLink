@@ -20,49 +20,63 @@
 
 本文档基于以下架构版本编写：
 
-### 2.1 存储层全面迁移至 ClickHouse
+### 2.1 存储层架构
 
-ODS 表（`ods_bm_device_all_1h`、`ods_bm_talkgroup_all_1h` 等）和 DIM 表（`dim_bm_device`、`dim_bm_talkgroup` 等）已从 MySQL 全部迁移至 ClickHouse。
-爬虫**直接写入 ClickHouse**，不再经过 MySQL。ODS 使用 ReplacingMergeTree 引擎按批次保留历史快照，DIM 使用 ReplacingMergeTree(update_time) 引擎，
-ORDER BY 按业务唯一键（`master_id`/`node_id`/`cluster_id`/`tg_id`）去重，等价于 upsert 语义。
+**当前状态（2026-05-07）：**
+- **爬虫写入层**：MySQL（ODS + DIM）
+- **分析查询层**：ClickHouse（通过 DataX-Web 从 MySQL 同步）
+- **图数据层**：Neo4j（可选，由 `ENABLE_GRAPH_SYNC` 控制）
+
+**数据流：**
+1. 爬虫直接写入 MySQL（ODS 和 DIM 表）
+2. DataX-Web 定期将 MySQL 数据同步到 ClickHouse
+3. 后端查询：
+   - 实时查询 → MySQL DIM 表（强一致性）
+   - 历史分析 → ClickHouse ODS 表（高性能聚合）
+   - 拓扑查询 → Neo4j（可选）
 
 ### 2.2 Neo4j 拓扑同步变为可选
 
 Neo4j 图同步在爬虫运行时中已改为**可配置**，由环境变量 `ENABLE_GRAPH_SYNC` 控制（默认 `true`）：
 
-- `ENABLE_GRAPH_SYNC=true` — 行为不变，爬虫写入 ClickHouse 后触发 BrandMeister 图同步
-- `ENABLE_GRAPH_SYNC=false` — 跳过 Neo4j 连接与写入，仅保留 ClickHouse ODS/DIM 持久化
+- `ENABLE_GRAPH_SYNC=true` — 行为不变，爬虫写入 MySQL 后触发 BrandMeister 图同步
+- `ENABLE_GRAPH_SYNC=false` — 跳过 Neo4j 连接与写入，仅保留 MySQL 持久化
 
 独立 ETL 脚本（`py_scraper/etl_script/neo4j_etl/brandmeister_neo4j_etl.py`）不受爬虫配置影响，需要回补拓扑时可独立运行。
 
-### 2.3 DataX-Web 角色变更
+### 2.3 DataX-Web 数据同步
 
-- **DataX-Web** 此前负责 MySQL → ClickHouse 数据同步
-- DIM 迁移至 CK 后，爬虫直接写入 CK，DataX-Web 不再需要同步 DIM 数据
-- `py_scraper/etl_script/` 下的维护脚本仍可独立运行
+**DataX-Web** 负责 MySQL → ClickHouse 数据同步：
+- 定期同步 ODS 表到 ClickHouse（用于历史分析）
+- 定期同步 DIM 表到 ClickHouse（用于大数据量聚合查询）
 
 ### 2.4 当前数据流
 
 ```
-External API → py_scraper → ClickHouse (ODS + DIM)
-                                ├── ENABLE_GRAPH_SYNC=true → Neo4j（可选拓扑重建）
-                                └── 后端直接查询 ClickHouse
+External API → py_scraper → MySQL (ODS + DIM)
+                                ├── DataX-Web → ClickHouse（分析层）
+                                ├── ENABLE_GRAPH_SYNC=true → Neo4j（可选拓扑）
+                                └── 后端查询：
+                                    ├── MySQL DIM（实时一致性）
+                                    ├── ClickHouse ODS（历史分析）
+                                    └── Neo4j（拓扑可视化）
 ```
 
 ## 3. 总体策略
 
 BrandMeister 拓扑数据存储策略如下：
 
-1. ClickHouse 负责 ODS 分析查询与 DIM 维表（爬虫直接写入）
-2. Neo4j 负责拓扑节点与关系数据（可选，由 `ENABLE_GRAPH_SYNC` 控制）
-3. MySQL 已不再存储 ODS/DIM 数据（仅保留元数据、调度状态等基础设施配置）
+1. **MySQL** 负责爬虫写入层（ODS + DIM）
+2. **ClickHouse** 负责分析查询层（通过 DataX-Web 从 MySQL 同步）
+3. **Neo4j** 负责拓扑节点与关系数据（可选，由 `ENABLE_GRAPH_SYNC` 控制）
 
 其中：
 
-1. ClickHouse 的 `ODS` 表使用 ReplacingMergeTree 负责保留按批次的历史快照
-2. ClickHouse 的 `DIM` 表使用 ReplacingMergeTree(update_time)，ORDER BY 按业务键去重，等价 upsert
-3. Neo4j 节点采用 `MERGE + SET` 的最新态覆盖策略
-4. Neo4j 关系采用”时态边”策略，保留关系开始时间与结束时间
+1. MySQL 的 `ODS` 表负责保留按批次的历史快照
+2. MySQL 的 `DIM` 表使用 `INSERT ... ON DUPLICATE KEY UPDATE` 实现 UPSERT 语义
+3. ClickHouse 通过 DataX-Web 从 MySQL 同步，用于大数据量分析
+4. Neo4j 节点采用 `MERGE + SET` 的最新态覆盖策略
+5. Neo4j 关系采用”时态边”策略，保留关系开始时间与结束时间
 
 ## 4. 批次与时间语义
 
@@ -80,21 +94,24 @@ BrandMeister 模块按 `batch_no` 组织一轮抓取结果。
 2. 新关系新增
 3. 失效关系闭边
 
-## 5. ClickHouse 存储分工
+## 5. MySQL 与 ClickHouse 存储分工
 
-### 4.1 TG 数据
+### 5.1 MySQL ODS 层（爬虫写入）
 
 TG 数据会同时写入两张表：
 
-1. `ods_bm_talkgroup_all_1h`
-2. `dim_bm_talkgroup`
+1. `ods_bm_talkgroup_all_1h`（MySQL InnoDB）
+2. `dim_bm_talkgroup`（MySQL InnoDB）
 
 策略如下：
 
 1. `ods_bm_talkgroup_all_1h`
-   保存每个批次的 TG 快照，唯一键为 `(batch_no, tg_id)`，适合追溯历史。
+   - 保存每个批次的 TG 快照，唯一键为 `(batch_no, tg_id)`，适合追溯历史
+   - 爬虫直接写入 MySQL
+   
 2. `dim_bm_talkgroup`
-   保存每个 TG 的最新状态，唯一键为 `tg_id`，适合当前态查询。
+   - 保存每个 TG 的最新状态，唯一键为 `tg_id`，适合当前态查询
+   - 使用 `INSERT ... ON DUPLICATE KEY UPDATE` 实现 UPSERT
 
 当前写入字段包括：
 
@@ -105,22 +122,48 @@ TG 数据会同时写入两张表：
 5. `connections`
 6. `country`
 
-### 4.2 其他拓扑对象
+### 5.2 MySQL 其他拓扑对象
 
 BrandMeister 其他对象也采用相同策略：
 
 1. `device`
-   写 `ods_bm_device_all_1h` 和 `dim_bm_device`
+   - 写 `ods_bm_device_all_1h` 和 `dim_bm_device`（MySQL）
 2. `master`
-   写 `ods_bm_master_all_1h` 和 `dim_bm_master`
+   - 写 `ods_bm_master_all_1h` 和 `dim_bm_master`（MySQL）
 3. `cluster`
-   写 `ods_bm_cluster_all_1h` 和 `dim_bm_cluster`
+   - 写 `ods_bm_cluster_all_1h` 和 `dim_bm_cluster`（MySQL）
 
-因此，ClickHouse 主要承担：
+因此，MySQL 主要承担：
 
-1. 快照归档（ODS MergeTree）
-2. 最新维表查询（DIM ReplacingMergeTree，后台自动去重）
-3. 统计与结构化字段存储
+1. 爬虫实时写入
+2. 快照归档（ODS）
+3. 最新维表查询（DIM）
+4. 统计与结构化字段存储
+
+### 5.3 ClickHouse 分析层（DataX-Web 同步）
+
+ClickHouse 中的表结构：
+
+1. `ods_bm_talkgroup_all_1h`（ClickHouse ReplacingMergeTree）
+2. `ods_bm_device_all_1h`（ClickHouse ReplacingMergeTree）
+3. `ods_bm_master_all_1h`（ClickHouse ReplacingMergeTree）
+4. `ods_bm_cluster_all_1h`（ClickHouse ReplacingMergeTree）
+5. `dim_bm_talkgroup`（ClickHouse ReplacingMergeTree）
+6. `dim_bm_device`（ClickHouse ReplacingMergeTree）
+7. `dim_bm_master`（ClickHouse ReplacingMergeTree）
+8. `dim_bm_cluster`（ClickHouse ReplacingMergeTree）
+
+作用：
+
+1. 支持大数据量的历史分析查询
+2. 支持复杂的聚合计算和指标统计
+3. ReplacingMergeTree 自动去重，保证数据一致性
+
+同步策略：
+
+1. DataX-Web 定期从 MySQL 同步到 ClickHouse
+2. ODS 表：增量同步（按 batch_no 或 snapshot_time）
+3. DIM 表：全量或增量同步（根据 update_time）
 
 ClickHouse 当前不直接承担 Neo4j 那种时态拓扑边的主查询职责。
 
@@ -448,11 +491,38 @@ RETURN count(r) AS total, count(r.end_time) AS closed_count
 
 BrandMeister 当前拓扑数据存储策略可以概括为：
 
-1. ClickHouse 保存 ODS 快照与 DIM 最新维度数据（爬虫直接写入）
-2. Neo4j 保存节点与时态关系（爬虫运行时可选，由 `ENABLE_GRAPH_SYNC` 控制）
-3. Redis 仅承担批次缓存、状态缓存与重试队列角色
-4. TG 拓扑核心关系为 `BM_DEVICE_ACTIVE_ON_TG`
-5. 图关系采用”保留历史边 + 闭边”策略，而不是删除旧边
-6. DIM 使用 ReplacingMergeTree(update_time)，按业务键 ORDER BY 去重，等价 upsert
+1. **MySQL 保存 ODS 快照与 DIM 最新维度数据**
+   - 爬虫直接写入 MySQL
+   - ODS 表：保留历史批次快照
+   - DIM 表：UPSERT 语义，保留最新状态
+   
+2. **ClickHouse 负责分析查询**
+   - 通过 DataX-Web 从 MySQL 同步
+   - ODS 表：ReplacingMergeTree 引擎，支持历史分析
+   - DIM 表：ReplacingMergeTree 引擎，自动去重
+   
+3. **Neo4j 保存节点与时态关系**
+   - 可选功能，由 `ENABLE_GRAPH_SYNC` 控制
+   - 爬虫运行时可选同步
+   
+4. **Redis 仅承担批次缓存、状态缓存与重试队列角色**
+   - 运行时缓存，不是长期存储
+   
+5. **TG 拓扑核心关系为 `BM_DEVICE_ACTIVE_ON_TG`**
+   - 时态边模型，保留历史演进
+   
+6. **图关系采用”保留历史边 + 闭边”策略**
+   - 不删除旧边，而是设置 `end_time`
+   
+7. **DIM 使用 MySQL UPSERT 语义**
+   - `INSERT ... ON DUPLICATE KEY UPDATE`
+   - 按业务键（master_id/node_id/cluster_id/tg_id）去重
 
 因此，BrandMeister 的图存储是面向”当前拓扑 + 历史演进”两种查询场景设计的。
+
+**数据流总结：**
+```
+爬虫 → MySQL (ODS + DIM) → DataX-Web → ClickHouse (分析层)
+                          ↓
+                      Neo4j (拓扑层，可选)
+```

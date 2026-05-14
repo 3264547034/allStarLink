@@ -202,7 +202,7 @@ class ArednNeo4jEtl:
                     n.create_time = node.create_time,
                     n.update_time = node.update_time
                 """,
-                nodes=batch,
+                params={"nodes": batch},
             )
 
     async def _upsert_relations(self, links: list[dict]) -> None:
@@ -222,7 +222,7 @@ class ArednNeo4jEtl:
                 MATCH (n:Node {unique_id: unique_id})
                 RETURN unique_id
                 """,
-                unique_ids=batch,
+                params={"unique_ids": batch},
             )
             existing_ids.update(row["unique_id"] for row in rows)
         valid_links = [
@@ -242,7 +242,7 @@ class ArednNeo4jEtl:
                     r.create_time = link.create_time,
                     r.update_time = link.update_time
                 """,
-                links=batch,
+                params={"links": batch},
             )
 
     @staticmethod

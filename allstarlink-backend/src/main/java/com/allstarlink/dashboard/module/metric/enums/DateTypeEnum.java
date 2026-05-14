@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.support.MetricErrorCode;
 /**
  * 时间范围类型枚举。
  *
- * @author Codex
+ * @author Melody
  */
 public enum DateTypeEnum {
 

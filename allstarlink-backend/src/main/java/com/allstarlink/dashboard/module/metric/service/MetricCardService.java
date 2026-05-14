@@ -9,7 +9,7 @@ import com.allstarlink.dashboard.module.metric.model.response.MetricCardListItem
 /**
  * 指标卡服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetricCardService {
 

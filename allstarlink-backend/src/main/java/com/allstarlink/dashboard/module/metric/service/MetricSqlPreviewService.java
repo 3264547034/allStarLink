@@ -6,7 +6,7 @@ import com.allstarlink.dashboard.module.metric.model.response.SqlPreviewResponse
 /**
  * SQL 指标预览服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetricSqlPreviewService {
 

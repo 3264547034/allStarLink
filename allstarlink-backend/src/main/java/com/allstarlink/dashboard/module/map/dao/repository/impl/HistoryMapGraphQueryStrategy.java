@@ -19,15 +19,6 @@ public interface HistoryMapGraphQueryStrategy {
     MapSourceEnum getSource();
 
     /**
-     * 查询指定批次范围内 Neo4j 存在数据的小时批次。
-     *
-     * @param startBatchNo 起始小时批次号，格式 yyyyMMddHH
-     * @param endBatchNo   结束小时批次号，格式 yyyyMMddHH
-     * @return 有数据的批次号列表
-     */
-    List<String> listAvailableBatchNos(String startBatchNo, String endBatchNo);
-
-    /**
      * 查询指定节点的一跳关系边。
      *
      * @param batchNo 小时批次号

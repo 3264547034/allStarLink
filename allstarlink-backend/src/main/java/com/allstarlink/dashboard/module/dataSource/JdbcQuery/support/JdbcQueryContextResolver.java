@@ -17,7 +17,7 @@ import java.util.Locale;
 /**
  * JDBC 查询上下文解析器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class JdbcQueryContextResolver {
