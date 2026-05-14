@@ -24,6 +24,8 @@ public class DashboardListItemResponse {
 
     private Integer defaultFlag;
 
+    private String dashbordConf;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

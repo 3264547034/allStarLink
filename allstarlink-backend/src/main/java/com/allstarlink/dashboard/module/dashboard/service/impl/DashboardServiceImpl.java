@@ -147,6 +147,7 @@ public class DashboardServiceImpl implements DashboardService {
         response.setTitle(dashboard.getTitle());
         response.setDescription(dashboard.getDescription());
         response.setDefaultFlag(dashboard.getDefaultFlag());
+        response.setDashbordConf(dashboard.getDashbordConf());
         response.setCreateTime(dashboard.getCreateTime());
         response.setUpdateTime(dashboard.getUpdateTime());
         return response;

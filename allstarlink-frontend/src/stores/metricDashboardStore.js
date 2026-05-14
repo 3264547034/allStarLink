@@ -192,14 +192,31 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
     },
 
     async toggleDefault(id) {
-      // 设为默认：只更新 defaultFlag，其他字段不变
       const dashboard = this.dashboardList.find(d => d.id === id)
       if (!dashboard) return
+      // 构建最新配置：当前看板用内存 widgets，非当前看板用数据库中已有的配置
+      let conf
+      if (this.currentDashboardId === id && this.widgets.length > 0) {
+        conf = JSON.stringify(this.widgets.map(w => ({
+          cardId: w.metricCardId,
+          x: w.x,
+          y: w.y,
+          w: w.w,
+          h: w.h,
+          title: w.title,
+          rgb: w.rgb
+        })))
+      } else {
+        conf = dashboard.dashbordConf
+        if (!conf || Array.isArray(conf)) {
+          conf = '[]'
+        }
+      }
       await updateDashboard(id, {
         title: dashboard.title,
         description: dashboard.description || '',
         defaultFlag: 1,
-        dashbordConf: dashboard.dashbordConf || '[]'
+        dashbordConf: conf
       })
       // 同步本地状态
       this.dashboardList.forEach(d => {
@@ -207,6 +224,9 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
       })
       if (this.currentDashboard) {
         this.currentDashboard.defaultFlag = id === this.currentDashboardId ? 1 : 0
+      }
+      if (this.currentDashboardId === id) {
+        this.layoutDirty = false
       }
     },
 
@@ -336,7 +356,13 @@ export const useMetricDashboardStore = defineStore('metricDashboard', {
         const cardDetail = await getMetricCardDetail(widget.metricCardId)
         const metricDetail = cardDetail?.metricId ? await getMetricDetail(cardDetail.metricId) : null
         const sourceConfig = parseSourceConfig(cardDetail?.sourceConfig)
-        const result = await executeMetricCard({ metricCardId: widget.metricCardId })
+        const result = await executeMetricCard({
+          metricCardId: widget.metricCardId,
+          sorts: Array.isArray(sourceConfig.sorts) && sourceConfig.sorts.length > 0
+            ? sourceConfig.sorts
+            : undefined,
+          limit: sourceConfig.limit > 0 ? sourceConfig.limit : undefined
+        })
         widget.cardDetail = cardDetail
         widget.metricDetail = metricDetail
         widget.sourceConfig = sourceConfig

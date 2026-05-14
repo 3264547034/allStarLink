@@ -385,7 +385,7 @@ const availableDimensionOptions = computed(() => fieldOptions.value.filter((item
 const columnDimensionOptions = computed(() => availableDimensionOptions.value.filter((item) => item.fieldId !== analysisDraft.rowDimensionFieldId))
 const dateFieldOptions = computed(() => fieldOptions.value.filter((item) => item.dataType === 'DATETIME' || item.dataType === 'NUMBER'))
 const sortFieldOptions = computed(() => [
-  { label: `指标值 (${metricValueDisplayName.value})`, value: null },
+  { label: `指标值 (${metricValueDisplayName.value})`, value: -1 },
   ...availableDimensionOptions.value.map((item) => ({
     label: item.nameZh,
     value: item.fieldId
@@ -547,6 +547,8 @@ const applyDraftFromMetric = () => {
         ...metricDetail.value.dateCondition
       }
     : createEmptyDateCondition()
+  analysisDraft.sorts = []
+  analysisDraft.limit = null
 }
 
 const applyDraftFromCard = () => {
@@ -564,6 +566,8 @@ const applyDraftFromCard = () => {
         ...metricCardDetail.value.dateCondition
       }
     : createEmptyDateCondition()
+  analysisDraft.sorts = Array.isArray(sourceConfig.sorts) ? sourceConfig.sorts.filter(s => s.fieldId !== undefined && s.fieldId !== null) : []
+  analysisDraft.limit = sourceConfig.limit > 0 ? sourceConfig.limit : null
 }
 
 const resetAnalysisDraft = () => {
@@ -666,13 +670,15 @@ const buildMetricCardPayload = (formValue = {}) => {
       renderType: analysisDraft.renderType,
       chartType: analysisDraft.renderType === 'pivot' ? 'line' : analysisDraft.renderType,
       rowDimensionFieldIds: analysisDraft.rowDimensionFieldId ? [analysisDraft.rowDimensionFieldId] : [],
-      columnDimensionFieldIds: analysisDraft.columnDimensionFieldId ? [analysisDraft.columnDimensionFieldId] : []
+      columnDimensionFieldIds: analysisDraft.columnDimensionFieldId ? [analysisDraft.columnDimensionFieldId] : [],
+      sorts: analysisDraft.sorts.filter(s => s.fieldId !== undefined && s.fieldId !== null),
+      limit: analysisDraft.limit > 0 ? analysisDraft.limit : undefined
     }),
     // SQL 指标的维度信息已记录在 sourceConfig 中，dimensionConf 仅用于普通指标。
     dimensionConf: isSqlMetric.value ? null : buildDimensionConf(selectedFields),
     filterConfig: buildRuntimeFilterConfig(),
     dateCondition: normalizeDateCondition(analysisDraft.dateCondition),
-    hasDateCondition: Boolean(analysisDraft.dateCondition?.fieldId)
+    hasDateCondition: Boolean(analysisDraft.dateCondition?.fieldId),
   }
 }
 

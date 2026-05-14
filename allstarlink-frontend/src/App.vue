@@ -15,7 +15,6 @@
         <router-link to="/metrics/definitions" active-class="active">指标概览</router-link>
         <router-link to="/data-dashboard" active-class="active">数据看板</router-link>
         <router-link to="/meta/schemas" active-class="active">元数据管理</router-link>
-        <router-link to="/about" active-class="active">关于</router-link>
       </nav>
     </header>
 
