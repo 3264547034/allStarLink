@@ -29,7 +29,6 @@
   min-height: calc(100vh - 128px);
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 28px;
-  overflow: hidden;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: var(--shadow-lg);
 }
@@ -92,8 +91,11 @@
 }
 
 .metric-main-panel {
+  display: flex;
+  flex-direction: column;
   padding: 24px;
   min-width: 0;
+  min-height: 0;
   background: transparent;
 }
 

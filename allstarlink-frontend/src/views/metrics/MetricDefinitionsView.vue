@@ -156,16 +156,16 @@ const openAnalysis = (row) => router.push(`/metrics/analyze/metric/${row.id}`)
 </style>
 
 <style scoped>
-.metric-page { display: grid; gap: 20px; }
+.metric-page { display: flex; flex-direction: column; gap: 20px; flex: 1; min-height: 0; }
 .page-header { display: flex; gap: 16px; align-items: flex-start; }
 .header-copy { flex: 1; min-width: 0; }
 .page-header h2 { margin: 0 0 6px; font-size: 30px; }
 .page-header span { color: var(--text-secondary); }
-.panel-shell { display: flex; flex-direction: column; gap: 18px; min-height: 680px; padding: 22px; background: var(--bg-card); border: 1px solid var(--border-secondary); border-radius: 24px; box-shadow: var(--shadow-md); }
+.panel-shell { display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; overflow: auto; padding: 22px; background: var(--bg-card); border: 1px solid var(--border-secondary); border-radius: 24px; box-shadow: var(--shadow-md); }
 .toolbar-row { display: grid; gap: 12px; min-width: 0; }
 .toolbar-grid { display: grid; grid-template-columns: minmax(0, 0.88fr) 188px 150px; gap: 12px; min-width: 0; }
 .primary-actions { display: flex; justify-content: flex-end; }
-.definitions-table { flex: 1; min-width: 0; }
+.definitions-table { flex: 1; min-width: 0; min-height: 0; }
 @media (max-width: 1280px) { .toolbar-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 768px) { .page-header { flex-direction: column; align-items: stretch; } .toolbar-grid { grid-template-columns: 1fr; } .primary-actions { justify-content: flex-start; } }
 </style>
