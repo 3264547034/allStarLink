@@ -1,0 +1,104 @@
+/* ===== 指标模块公共容器样式（浅色主题） ===== */
+
+/* 表单分区 */
+.form-section {
+  padding: 18px;
+  border: 1px solid var(--border-secondary);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.03) 0%, rgba(255, 255, 255, 0.96) 100%);
+}
+
+/* SQL 预览区 */
+.preview-result {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgba(37, 99, 235, 0.04);
+  border-radius: 8px;
+}
+
+/* 双列网格 */
+.inline-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 页面小标签 */
+.page-eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--primary-color);
+}
+
+/* 表格标题格 */
+.title-cell {
+  display: grid;
+  gap: 3px;
+}
+
+.title-cell strong {
+  color: var(--text-primary);
+}
+
+.title-cell span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* 操作行 */
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 分页容器 */
+.pagination-shell {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 区段操作按钮 */
+.section-actions {
+  display: flex;
+  gap: 12px;
+}
+
+/* 筛选行 */
+.filter-row {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+  grid-template-columns: 1.2fr 0.8fr 1.6fr auto;
+}
+
+/* 筛选值容器 */
+.filter-value-shell {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 空值占位 */
+.empty-value-text {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-secondary);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  .filter-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .inline-grid {
+    grid-template-columns: 1fr;
+  }
+}

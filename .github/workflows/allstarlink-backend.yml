@@ -1,0 +1,158 @@
+name: allstarlink-backend CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "allstarlink-backend/**"
+      - ".github/workflows/allstarlink-backend.yml"
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: "8"
+  PROJECT_DIR: allstarlink-backend
+  CONTAINER_NAME: allstarlink-backend
+  DEPLOY_ENV_FILE: /opt/allstarlink-backend/production.env
+
+jobs:
+  test:
+    name: Run backend tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Run unit tests
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: mvn test -B
+
+  build_and_push:
+    name: Build and push Docker image
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Alibaba Cloud ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ALIYUN_ACR_REGISTRY }}
+          username: ${{ secrets.ALIYUN_ACR_USERNAME }}
+          password: ${{ secrets.ALIYUN_ACR_PASSWORD }}
+
+      - name: Prepare image metadata
+        id: meta
+        env:
+          REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
+          REPOSITORY: ${{ secrets.BACKEND_IMAGE_REPOSITORY }}
+        run: |
+          IMAGE="${REGISTRY}/${REPOSITORY}"
+          IMAGE_TAG="${GITHUB_SHA}"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.PROJECT_DIR }}
+          file: ${{ env.PROJECT_DIR }}/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.meta.outputs.image }}:latest
+
+  deploy:
+    name: Deploy to Alibaba Cloud server
+    runs-on: ubuntu-latest
+    needs: build_and_push
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+
+    steps:
+      - name: Deploy with SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          IMAGE: ${{ secrets.ALIYUN_ACR_REGISTRY }}/${{ secrets.BACKEND_IMAGE_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+          ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
+          ACR_USERNAME: ${{ secrets.ALIYUN_ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ALIYUN_ACR_PASSWORD }}
+          CONTAINER_NAME: ${{ env.CONTAINER_NAME }}
+          DEPLOY_ENV_FILE: ${{ env.DEPLOY_ENV_FILE }}
+        with:
+          host: ${{ secrets.ALIYUN_SERVER_HOST }}
+          port: ${{ secrets.ALIYUN_SERVER_PORT }}
+          username: ${{ secrets.ALIYUN_SERVER_USERNAME }}
+          password: ${{ secrets.ALIYUN_SERVER_PASSWORD }}
+          envs: IMAGE,IMAGE_TAG,ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,CONTAINER_NAME,DEPLOY_ENV_FILE
+          script: |
+            set -e
+            set -u
+
+            if [ -z "${IMAGE}" ] || [ -z "${IMAGE_TAG}" ]; then
+              echo "IMAGE or IMAGE_TAG is empty"
+              exit 1
+            fi
+
+            echo "Deploy image: ${IMAGE}:${IMAGE_TAG}"
+
+            mkdir -p /opt/allstarlink-backend
+            printf '%s' "${ACR_PASSWORD}" | docker login "${ACR_REGISTRY}" -u "${ACR_USERNAME}" --password-stdin
+            docker pull "${IMAGE}:${IMAGE_TAG}"
+            docker tag "${IMAGE}:${IMAGE_TAG}" "${IMAGE}:current"
+
+            if docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}$"; then
+              docker stop "${CONTAINER_NAME}" || true
+              docker rm "${CONTAINER_NAME}" || true
+            fi
+
+            docker run -d \
+              --name "${CONTAINER_NAME}" \
+              --restart unless-stopped \
+              -p 8082:8082 \
+              --env-file "${DEPLOY_ENV_FILE}" \
+              "${IMAGE}:${IMAGE_TAG}"
+
+            CURRENT_IMAGE_ID="$(docker inspect --format='{{.Image}}' "${CONTAINER_NAME}")"
+            CURRENT_REPO_DIGEST="$(docker image inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${IMAGE_TAG}" 2>/dev/null || true)"
+
+            docker images "${IMAGE}" --format '{{.Repository}}:{{.Tag}} {{.ID}}' | while read -r REF ID; do
+              if [ -z "${REF}" ] || [ -z "${ID}" ]; then
+                continue
+              fi
+
+              if [ "${REF}" = "${IMAGE}:<none>" ] || [ "${REF}" = "<none>:<none>" ]; then
+                continue
+              fi
+
+              if [ "${REF}" = "${IMAGE}:current" ] || [ "${REF}" = "${IMAGE}:${IMAGE_TAG}" ]; then
+                continue
+              fi
+
+              if [ "${ID}" = "${CURRENT_IMAGE_ID}" ]; then
+                continue
+              fi
+
+              echo "Remove old image ref: ${REF}"
+              docker rmi "${REF}" || true
+            done
+
+            if [ -n "${CURRENT_REPO_DIGEST}" ]; then
+              echo "Keep current repo digest: ${CURRENT_REPO_DIGEST}"
+            fi
+
+            docker image prune -f

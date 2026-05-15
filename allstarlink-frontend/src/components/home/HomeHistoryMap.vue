@@ -99,9 +99,6 @@
         <div class="panel-block">
           <h3>当前批次</h3>
           <p>{{ currentBatchLabel }}</p>
-          <p class="muted">
-            点击地图节点或下方列表中的“定位”后，可查看该节点当前批次的一跳拓扑关系。
-          </p>
         </div>
 
         <div class="panel-block">
@@ -121,11 +118,7 @@
             </div>
             <div class="detail-row">
               <span>连接数</span>
-              <strong>{{ selectedNode.connections ?? 0 }}</strong>
-            </div>
-            <div class="detail-row">
-              <span>渲染边数</span>
-              <strong>{{ nodeEdgeCount }}</strong>
+              <strong>{{ nodeEdgeCount ?? 0 }}</strong>
             </div>
           </template>
         </div>
@@ -345,7 +338,7 @@ const topTableTitle = computed(() => {
   if (currentSource.value === 'brandmeister') {
     return 'BrandMeister 当前批次 TG 连接数 Top 20'
   }
-  return `${currentSourceMeta.value.label} 当前批次高连接节点`
+  return `${currentSourceMeta.value.label} 连接数前20的节点`
 })
 
 const latestSelectableBatchNo = computed(() => {

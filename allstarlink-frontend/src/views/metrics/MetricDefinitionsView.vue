@@ -53,7 +53,7 @@
             <div class="action-row">
               <el-button size="small" type="primary" plain @click="openAnalysis(row)">分析</el-button>
               <el-button size="small" @click="openEditDrawer(row)">编辑</el-button>
-              <el-button size="small" type="danger" plain @click="handleDelete(row)">删除</el-button>
+              <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
             </div>
           </template>
         </el-table-column>
