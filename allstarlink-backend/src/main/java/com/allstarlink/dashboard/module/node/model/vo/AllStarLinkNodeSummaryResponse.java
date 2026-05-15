@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * AllStarLink 节点列表返回对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class AllStarLinkNodeSummaryResponse {

@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 /**
  * 指标看板实体。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @TableName("data_dashbord")

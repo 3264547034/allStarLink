@@ -8,7 +8,7 @@ import javax.sql.DataSource;
 /**
  * JDBC 缓存资源。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class CachedJdbcResource {

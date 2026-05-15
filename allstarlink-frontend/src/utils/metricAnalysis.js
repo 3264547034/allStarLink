@@ -175,10 +175,10 @@ export const formatDtValue = (value) => {
   return String(value)
 }
 
-export const buildPivotData = (rows, rowField, columnField) => {
+export const buildPivotData = (rows, rowField, columnField, valueField = 'metric_value') => {
   if (!rowField) {
     return {
-      columns: [{ prop: 'metric_value', label: '指标值' }],
+      columns: [{ prop: valueField, label: '指标值' }],
       rows
     }
   }
@@ -187,7 +187,7 @@ export const buildPivotData = (rows, rowField, columnField) => {
     return {
       columns: [
         { prop: rowField, label: rowField },
-        { prop: 'metric_value', label: '指标值' }
+        { prop: valueField, label: '指标值' }
       ],
       rows
     }
@@ -202,7 +202,7 @@ export const buildPivotData = (rows, rowField, columnField) => {
       rowMap.set(rowKey, { [rowField]: rowKey })
     }
 
-    rowMap.get(rowKey)[item[columnField]] = item.metric_value
+    rowMap.get(rowKey)[item[columnField]] = item[valueField]
   })
 
   return {

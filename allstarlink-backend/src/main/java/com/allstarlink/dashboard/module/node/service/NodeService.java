@@ -9,14 +9,17 @@ import com.allstarlink.dashboard.module.node.model.vo.ArednNodeDetailVo;
 import com.allstarlink.dashboard.module.node.model.vo.ArednNodeSummaryVo;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeDetailResponse;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeSummaryResponse;
+import com.allstarlink.dashboard.module.node.model.vo.NodeSourceOverviewResponse;
 import com.allstarlink.dashboard.framework.convention.PageResponse;
+
+import java.util.List;
 
 /**
  * 节点基础查询服务。
  *
  * <p>当前阶段每个数据源单独查询，不提供统一节点模型聚合查询。</p>
  *
- * @author Codex
+ * @author Melody
  */
 public interface NodeService {
 
@@ -69,4 +72,13 @@ public interface NodeService {
      * @return 节点详情
      */
     BrandMeisterNodeDetailResponse getBrandMeisterNodeDetail(Integer deviceType, Long nodeId);
+
+    /**
+     * 获取三大数据源的节点概览数据。
+     *
+     * <p>返回各数据源的总节点数、在线节点数和在线节点率。</p>
+     *
+     * @return 数据源节点概览列表
+     */
+    List<NodeSourceOverviewResponse> getDataSourceOverview();
 }

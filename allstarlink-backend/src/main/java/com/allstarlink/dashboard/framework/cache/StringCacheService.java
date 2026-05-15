@@ -7,7 +7,7 @@ import java.time.Duration;
  *
  * <p>Expose only the Redis string operations that the current project needs now.</p>
  *
- * @author Codex
+ * @author Melody
  */
 public interface StringCacheService {
 

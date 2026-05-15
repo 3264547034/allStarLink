@@ -6,7 +6,7 @@ import lombok.Data;
 /**
  * 查询专用数据源元信息。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class JdbcDataSourceMetaDto {

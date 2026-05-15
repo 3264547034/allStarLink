@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 /**
  * JDBC 查询上下文。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class JdbcQueryContext {

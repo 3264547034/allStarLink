@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * 派生指标查询策略。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class DerivedMetricQueryStrategy extends AbstractMetricQueryStrategy {

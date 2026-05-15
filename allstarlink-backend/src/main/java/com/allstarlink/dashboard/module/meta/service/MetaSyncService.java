@@ -5,7 +5,7 @@ import com.allstarlink.dashboard.module.meta.model.response.MetaSyncResponse;
 /**
  * 元数据同步服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetaSyncService {
 

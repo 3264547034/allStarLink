@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 指标看板 Mapper。
  *
- * @author Codex
+ * @author Melody
  */
 @Mapper
 public interface DashboardMapper {

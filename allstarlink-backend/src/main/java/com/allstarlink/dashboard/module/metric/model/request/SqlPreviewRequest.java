@@ -8,7 +8,7 @@ import javax.validation.constraints.NotNull;
 /**
  * SQL 预览请求。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class SqlPreviewRequest {

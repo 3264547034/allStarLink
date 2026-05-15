@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * 指标卡维度配置。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricDimensionConfDto {

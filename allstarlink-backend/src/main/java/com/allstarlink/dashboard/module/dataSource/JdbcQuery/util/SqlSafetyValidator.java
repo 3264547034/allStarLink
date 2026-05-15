@@ -9,7 +9,7 @@ import java.util.Locale;
 /**
  * 自定义 SQL 只读安全校验器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class SqlSafetyValidator {

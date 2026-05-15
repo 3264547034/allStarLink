@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * 元数据采集器工厂。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class MetaCollectorFactory {

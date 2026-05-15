@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 /**
  * 指标看板列表项响应。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @NoArgsConstructor
@@ -23,6 +23,8 @@ public class DashboardListItemResponse {
     private String description;
 
     private Integer defaultFlag;
+
+    private String dashbordConf;
 
     private LocalDateTime createTime;
 

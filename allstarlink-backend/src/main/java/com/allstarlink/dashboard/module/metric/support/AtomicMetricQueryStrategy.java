@@ -25,7 +25,7 @@ import java.util.Map;
 /**
  * 原子指标查询策略。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class AtomicMetricQueryStrategy extends AbstractMetricQueryStrategy {

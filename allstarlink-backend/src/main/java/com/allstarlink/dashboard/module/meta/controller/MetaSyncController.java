@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 元数据同步控制器。
  *
- * @author Codex
+ * @author Melody
  */
 @RestController
 @RequiredArgsConstructor

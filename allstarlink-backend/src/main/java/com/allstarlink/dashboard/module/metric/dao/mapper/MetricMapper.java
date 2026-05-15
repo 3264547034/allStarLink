@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 指标定义 Mapper。
  *
- * @author Codex
+ * @author Melody
  */
 @Mapper
 public interface MetricMapper {

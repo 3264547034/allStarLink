@@ -5,7 +5,7 @@ import lombok.Data;
 /**
  * MySQL 表元数据对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MysqlTableMetaDto {

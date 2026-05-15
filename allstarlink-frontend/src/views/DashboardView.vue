@@ -4,140 +4,81 @@
       <h1>全球无线电节点洞察平台</h1>
     </div>
 
-    <div class="overview-cards">
-      <el-row :gutter="20">
-        <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="总节点数" :count="statsOverview.totalNodes || 0" icon="N" color="#409EFF" />
-        </el-col>
-        <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="在线节点" :count="statsOverview.onlineNodes || 0" icon="O" color="#67C23A" />
-        </el-col>
-        <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="可映射节点" :count="statsOverview.mappableNodes || 0" icon="M" color="#E6A23C" />
-        </el-col>
-        <el-col :xs="12" :sm="12" :md="6">
-          <stats-card title="数据源数量" :count="statsOverview.dataSourceCount || 0" icon="S" color="#F56C6C" />
-        </el-col>
-      </el-row>
-    </div>
+    <el-row :gutter="20" class="ds-row">
+      <el-col v-for="(item, index) in dataSources" :key="item.source" :xs="12" :sm="12" :md="8">
+        <div class="ds-card" :style="cardStyle(index)">
+          <div class="ds-icon">{{ dsInitials[index] }}</div>
+          <div class="ds-content">
+            <p class="ds-title">{{ SOURCE_LABEL_MAP[item.source] || item.source }}</p>
+            <div class="ds-metrics">
+              <div class="ds-metric">
+                <span class="ds-label">总节点</span>
+                <span class="ds-value">{{ item.totalNodes ?? 0 }}</span>
+              </div>
+              <span class="ds-divider"></span>
+              <div class="ds-metric">
+                <span class="ds-label">在线节点</span>
+                <span class="ds-value">{{ item.onlineNodes ?? 0 }}</span>
+              </div>
+              <span class="ds-divider"></span>
+              <div class="ds-metric">
+                <span class="ds-label">在线率</span>
+                <span class="ds-value">{{ formatRate(item.onlineRate) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </el-col>
+    </el-row>
 
     <home-history-map />
 
-    <el-card shadow="hover" class="datasource-card">
-      <template #header>
-        <div class="card-header">
-          <span>数据源概览</span>
-          <el-button type="primary" link @click="loadDashboardData" :disabled="loading">
-            刷新
-          </el-button>
-        </div>
-      </template>
-
-      <el-row :gutter="16" v-loading="loading">
-        <el-col v-for="item in dataSources" :key="item.source" :xs="24" :sm="12" :md="8">
-          <div class="datasource-item">
-            <div class="datasource-head">
-              <h3>{{ sourceLabel(item.source) }}</h3>
-              <el-tag :type="statusTag(item.status)">{{ item.status || 'UNKNOWN' }}</el-tag>
-            </div>
-            <div class="datasource-metrics">
-              <div class="metric-row">
-                <span>总节点数</span>
-                <strong>{{ item.totalNodes ?? 0 }}</strong>
-              </div>
-              <div class="metric-row">
-                <span>在线节点数</span>
-                <strong>{{ item.onlineNodes ?? 0 }}</strong>
-              </div>
-              <div class="metric-row">
-                <span>最近同步</span>
-                <strong>{{ formatDateTime(item.lastSyncTime) }}</strong>
-              </div>
-            </div>
-            <p class="datasource-message">{{ item.message || '暂无补充说明' }}</p>
-          </div>
-        </el-col>
-      </el-row>
-    </el-card>
-
-    <div class="entry-section">
-      <el-card shadow="hover">
-        <template #header>
-          <span>节点查询入口</span>
-        </template>
-        <router-link to="/nodes" class="entry-link">进入节点查询</router-link>
-      </el-card>
-    </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { ElButton, ElCard, ElCol, ElMessage, ElRow, ElTag } from 'element-plus'
-import StatsCard from '@/components/StatsCard.vue'
+import { onMounted, ref } from 'vue'
+import { ElCol, ElMessage, ElRow } from 'element-plus'
 import HomeHistoryMap from '@/components/home/HomeHistoryMap.vue'
-import { getDataSourceOverview, getStatsOverview } from '@/api/nodeApi'
+import { getNodeDataSourceOverview } from '@/api/nodeApi'
 
-const loading = ref(false)
 const dataSources = ref([])
-const statsOverview = reactive({
-  totalNodes: 0,
-  onlineNodes: 0,
-  mappableNodes: 0,
-  dataSourceCount: 0
-})
+
+const DS_COLORS = [
+  { primary: '#2563EB', secondary: '#60A5FA' },
+  { primary: '#16A34A', secondary: '#4ADE80' },
+  { primary: '#D97706', secondary: '#FBBF24' }
+]
+
+const dsInitials = ['A', 'A', 'B']
+
+const SOURCE_LABEL_MAP = {
+  ALLSTARLINK: 'AllStarLink',
+  AREDN: 'AREDN',
+  BRANDMEISTER: 'BrandMeister'
+}
+
+const cardStyle = (index) => {
+  const c = DS_COLORS[index] || DS_COLORS[0]
+  return {
+    '--ds-primary': c.primary,
+    '--ds-secondary': c.secondary
+  }
+}
 
 const loadDashboardData = async () => {
   try {
-    loading.value = true
-    const [stats, sources] = await Promise.all([
-      getStatsOverview(),
-      getDataSourceOverview()
-    ])
-
-    Object.assign(statsOverview, stats || {})
+    const sources = await getNodeDataSourceOverview()
     dataSources.value = Array.isArray(sources) ? sources : []
   } catch (error) {
     console.error('加载首页数据失败:', error)
     ElMessage.error(error.message || '加载首页数据失败')
-  } finally {
-    loading.value = false
   }
 }
 
-const sourceLabel = (source) => {
-  const labelMap = {
-    ALLSTARLINK: 'AllStarLink',
-    AREDN: 'AREDN',
-    BRANDMEISTER: 'BrandMeister'
-  }
-
-  return labelMap[source] || source || '-'
-}
-
-const statusTag = (status) => {
-  switch (status) {
-    case 'SUCCESS':
-      return 'success'
-    case 'FAILED':
-      return 'danger'
-    case 'RUNNING':
-      return 'warning'
-    default:
-      return 'info'
-  }
-}
-
-const formatDateTime = (dateStr) => {
-  if (!dateStr) {
-    return '-'
-  }
-
-  try {
-    return new Date(dateStr).toLocaleString('zh-CN')
-  } catch (error) {
-    return dateStr
-  }
+const formatRate = (rate) => {
+  if (rate == null || typeof rate !== 'number') return '-'
+  return (rate * 100).toFixed(2) + '%'
 }
 
 onMounted(() => {
@@ -164,71 +105,89 @@ onMounted(() => {
   color: var(--text-primary);
 }
 
-.overview-cards {
+.ds-row {
   margin-bottom: 28px;
 }
 
-.datasource-card {
-  margin-bottom: 24px;
-}
-
-.card-header {
+.ds-card {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-}
-
-.datasource-item {
+  gap: 18px;
   height: 100%;
-  padding: 18px;
+  padding: 20px;
   border: 1px solid var(--border-secondary);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg-card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
+  transition: transform var(--duration-normal), box-shadow var(--duration-normal), border-color var(--duration-normal);
 }
 
-.datasource-head {
+.ds-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--border-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+.ds-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--ds-primary) 0%, var(--ds-secondary) 100%);
 }
 
-.datasource-head h3 {
-  margin: 0;
-  font-size: 18px;
+.ds-content {
+  flex: 1;
+  min-width: 0;
 }
 
-.datasource-metrics {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 12px;
+.ds-title {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
 }
 
-.metric-row {
+.ds-metrics {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--text-secondary);
+  align-items: center;
+  gap: 0;
 }
 
-.metric-row strong {
+.ds-metric {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ds-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ds-value {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
   color: var(--text-primary);
+  font-family: var(--font-mono);
 }
 
-.datasource-message {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.entry-link {
-  display: inline-block;
-  color: var(--primary-color);
-  text-decoration: none;
-  font-weight: 600;
+.ds-divider {
+  display: block;
+  width: 1px;
+  height: 36px;
+  margin: 0 12px;
+  background: var(--border-secondary);
+  flex-shrink: 0;
 }
 
 @media (max-width: 768px) {

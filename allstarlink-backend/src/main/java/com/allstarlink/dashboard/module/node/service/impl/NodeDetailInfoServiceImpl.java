@@ -178,7 +178,6 @@ public class NodeDetailInfoServiceImpl implements NodeDetailInfoService {
         response.setCity(nodeDO.getCity());
         response.setLatitude(nodeDO.getLatitude());
         response.setLongitude(nodeDO.getLongitude());
-        response.setLastSeen(formatDateTime(nodeDO.getLastSeen()));
         response.setDeviceType(resolveDeviceTypeName(nodeDO.getDeviceType()));
         response.setMasterId(nodeDO.getMasterId());
         response.setHardware(nodeDO.getHardware());

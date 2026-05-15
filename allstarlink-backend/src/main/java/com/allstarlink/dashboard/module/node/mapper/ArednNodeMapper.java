@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * AREDN 节点 MyBatis Mapper。
  *
- * @author Codex
+ * @author Melody
  */
 @Mapper
 public interface ArednNodeMapper {
@@ -106,6 +106,22 @@ public interface ArednNodeMapper {
             "</script>"
     })
     List<ArednNodeDO> selectPageByRequest(@Param("request") ArednNodePageRequest request);
+
+    /**
+     * 统计 AREDN 节点总数。
+     *
+     * @return 节点总数
+     */
+    @Select("select count(1) from dim_aredn_node_detail")
+    long countTotal();
+
+    /**
+     * 统计 AREDN 在线节点数。
+     *
+     * @return 在线节点数
+     */
+    @Select("select count(1) from dim_aredn_node_detail where ifnull(online, 0) = 1")
+    long countOnline();
 
     @Select({
             "select",

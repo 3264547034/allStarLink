@@ -436,9 +436,11 @@ CREATE TABLE `ods_aredn_node_online_count`
     `id`         bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
     `count`      int(11)    NOT NULL DEFAULT '0' COMMENT '在线节点数量',
     `timestamp`  datetime   NOT NULL COMMENT '数据统计业务时间戳',
+    `batch_no`   bigint(20) DEFAULT NULL COMMENT '爬取批次号，10位东八区小时批次(YYYYMMDDHH)',
     `createTime` datetime   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录入库时间',
     `updateTime` datetime   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录最后更新时间',
     PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_batch_no` (`batch_no`),
     KEY `idx_timestamp` (`timestamp`),
     KEY `idx_ods_aredn_node_online_count_timestamp` (`timestamp`)
 ) ENGINE = InnoDB
@@ -471,6 +473,7 @@ CREATE TABLE `ods_aredn_node_online_details`
     `batch_no`        bigint(20)  DEFAULT NULL COMMENT '爬取批次号，10位东八区小时批次(YYYYMMDDHH)',
     `connection_info` json        DEFAULT NULL COMMENT '拓扑信息',
     PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_batch_name` (`batch_no`, `name`),
     KEY `idx_callsign` (`callsign`),
     KEY `idx_lastseen` (`lastseen`),
     KEY `idx_ods_aredn_node_online_details_batch_no` (`batch_no`)

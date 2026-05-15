@@ -9,7 +9,7 @@ import com.allstarlink.dashboard.module.dashboard.model.response.DashboardListIt
 /**
  * 指标看板服务接口。
  *
- * @author Codex
+ * @author Melody
  */
 public interface DashboardService {
 

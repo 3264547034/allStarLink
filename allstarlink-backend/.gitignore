@@ -12,5 +12,8 @@
 /out/
 /build/
 
+# 密钥配置（不提交）
+/config/application-secret.yml
+
 .DS_Store
 Thumbs.db

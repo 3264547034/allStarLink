@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.support.MetricErrorCode;
 /**
  * 指标维度和过滤配置中的数据类型枚举。
  *
- * @author Codex
+ * @author Melody
  */
 public enum MetricDataTypeEnum {
 

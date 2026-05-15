@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>仅扫描显式标注 {@link Mapper} 的 Mapper 接口，避免把 Repository 接口误注册为 Mapper Bean。</p>
  *
- * @author Codex
+ * @author Melody
  */
 @Configuration
 @MapperScan(basePackages = "com.allstarlink.dashboard.module", annotationClass = Mapper.class)

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 # 写死的连接配置
 # ============================================================
 
-NEO4J_URI = "bolt://120.55.68.52:7687"
+NEO4J_URI = "bolt://8.136.185.180:7687"
 NEO4J_USER = "neo4j"
 NEO4J_PASSWORD = "0595"
 

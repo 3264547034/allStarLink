@@ -5,7 +5,7 @@ import com.allstarlink.dashboard.framework.errorcode.ErrorCode;
 /**
  * JDBC 查询模块错误码。
  *
- * @author Codex
+ * @author Melody
  */
 public enum JdbcQueryErrorCode implements ErrorCode {
 

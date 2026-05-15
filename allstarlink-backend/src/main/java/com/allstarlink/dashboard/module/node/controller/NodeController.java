@@ -9,7 +9,10 @@ import com.allstarlink.dashboard.module.node.model.vo.ArednNodeDetailVo;
 import com.allstarlink.dashboard.module.node.model.vo.ArednNodeSummaryVo;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeDetailResponse;
 import com.allstarlink.dashboard.module.node.model.vo.BrandMeisterNodeSummaryResponse;
+import com.allstarlink.dashboard.module.node.model.vo.NodeSourceOverviewResponse;
 import com.allstarlink.dashboard.module.node.service.NodeService;
+
+import java.util.List;
 import com.allstarlink.dashboard.framework.convention.PageResponse;
 import com.allstarlink.dashboard.framework.convention.Result;
 import com.allstarlink.dashboard.framework.web.Results;
@@ -27,7 +30,7 @@ import javax.validation.Valid;
  *
  * <p>当前阶段仅提供单数据源查询能力，不提供跨源聚合查询。</p>
  *
- * @author Codex
+ * @author Melody
  */
 @Validated
 @RestController
@@ -107,5 +110,17 @@ public class NodeController {
     public Result<BrandMeisterNodeDetailResponse> getBrandMeisterNodeDetail(@PathVariable Integer deviceType,
                                                                              @PathVariable Long nodeId) {
         return Results.success(nodeService.getBrandMeisterNodeDetail(deviceType, nodeId));
+    }
+
+    /**
+     * 获取三大数据源的节点概览。
+     *
+     * <p>返回各数据源的总节点数、在线节点数和在线节点率。</p>
+     *
+     * @return 数据源节点概览列表
+     */
+    @GetMapping("/datasource-overview")
+    public Result<List<NodeSourceOverviewResponse>> getDataSourceOverview() {
+        return Results.success(nodeService.getDataSourceOverview());
     }
 }

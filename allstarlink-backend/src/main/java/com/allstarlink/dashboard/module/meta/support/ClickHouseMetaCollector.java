@@ -22,7 +22,7 @@ import java.util.Map;
 /**
  * ClickHouse 元数据采集器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 @RequiredArgsConstructor

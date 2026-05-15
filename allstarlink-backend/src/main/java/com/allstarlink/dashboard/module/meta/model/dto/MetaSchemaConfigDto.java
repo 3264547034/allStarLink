@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * 元数据源连接配置对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetaSchemaConfigDto {

@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * AllStarLink 节点 MyBatis Mapper。
  *
- * @author Codex
+ * @author Melody
  */
 @Mapper
 public interface AllStarLinkNodeMapper {
@@ -117,6 +117,22 @@ public interface AllStarLinkNodeMapper {
             "</script>"
     })
     List<AllStarLinkNodeDO> selectPageByRequest(@Param("request") AllStarLinkNodePageRequest request);
+
+    /**
+     * 统计 AllStarLink 节点总数。
+     *
+     * @return 节点总数
+     */
+    @Select("select count(1) from dim_asl_node_detail")
+    long countTotal();
+
+    /**
+     * 统计 AllStarLink 在线节点数。
+     *
+     * @return 在线节点数
+     */
+    @Select("select count(1) from dim_asl_node_detail where ifnull(is_active, 0) = 1")
+    long countOnline();
 
     /**
      * 按主键查询节点详情。

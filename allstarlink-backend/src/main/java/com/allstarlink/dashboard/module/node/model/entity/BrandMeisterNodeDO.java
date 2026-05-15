@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 /**
  * BrandMeister 节点数据对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class BrandMeisterNodeDO {
@@ -47,7 +47,6 @@ public class BrandMeisterNodeDO {
     private Integer deviceId;
     private Double latitude;
     private Double longitude;
-    private LocalDateTime lastSeen;
     private String name;
     private Integer talkgroupId;
 }

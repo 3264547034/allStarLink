@@ -24,7 +24,7 @@ public class NodeDetailInfoController {
      * @param nodeId 节点 ID
      * @return 节点详细信息
      */
-    @GetMapping("/{source}/{nodeId}/info")
+    @GetMapping("/info/{source}/{nodeId}")
     public Result<? extends NodeDetailInfo> getNodeInfo(
             @PathVariable String source,
             @PathVariable String nodeId

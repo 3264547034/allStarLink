@@ -17,7 +17,7 @@
         >
           保存当前配置
         </el-button>
-        <el-button type="primary" plain :disabled="isSqlMetric" @click="openSaveCardDialog">另存为指标卡</el-button>
+        <el-button type="primary" plain @click="openSaveCardDialog">另存为指标卡</el-button>
       </div>
     </header>
 
@@ -291,34 +291,14 @@
           </div>
         </div>
 
-        <div v-if="querying" class="result-loading">
-          <el-skeleton :rows="10" animated />
-        </div>
-
-        <el-empty v-else-if="isEmptyMetricResult(resultBundle)" description="配置条件后执行查询，结果将在这里展示。" />
-
-        <template v-else>
-          <div v-if="analysisDraft.renderType === 'pivot'" class="result-body">
-            <el-table :data="pivotData.rows" stripe>
-              <el-table-column
-                v-for="column in pivotColumns"
-                :key="column.prop"
-                :prop="column.prop"
-                :label="column.label"
-                :min-width="column.prop === rowFieldName ? 160 : 140"
-              >
-                <template #default="{ row, column: cellColumn }">
-                  <span>{{ formatCellValue(row[cellColumn.property], cellColumn.property) }}</span>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-
-          <div v-else class="result-body">
-            <v-chart v-if="chartOption" class="line-chart" :option="chartOption" autoresize />
-            <el-empty v-else :description="chartEmptyDescription" />
-          </div>
-        </template>
+        <metric-result-panel
+          :metric="metricDetail"
+          :analysis-state="panelAnalysisState"
+          :result-bundle="panelResultBundle"
+          :loading="querying"
+          hide-header
+          hide-table-toolbar
+        />
       </div>
     </section>
 
@@ -335,11 +315,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import VChart from 'vue-echarts'
-import { use } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import MetricResultPanel from '@/components/metric/MetricResultPanel.vue'
 import MetricCardSaveDialog from '@/components/metric/MetricCardSaveDialog.vue'
 import { getMetaSchemaDetail, listMetaFields } from '@/api/metaApi'
 import {
@@ -361,16 +337,11 @@ import {
   cloneFilterConfig,
   createEmptyDateCondition,
   createEmptyFilter,
-  formatDtValue,
-  formatMetricValue,
-  isEmptyMetricResult,
   normalizeDateCondition,
   normalizeFieldOption,
   resolveOperatorsByDataType
 } from '@/utils/metricAnalysis'
 import { mergeDimensionFieldIds, parseSourceConfig, stringifySourceConfig } from '@/utils/metricSourceConfig'
-
-use([CanvasRenderer, LineChart, BarChart, PieChart, GridComponent, LegendComponent, TooltipComponent])
 
 const router = useRouter()
 const route = useRoute()
@@ -406,14 +377,6 @@ const saveCardDialog = reactive({
   }
 })
 
-const axisLabelConfig = {
-  interval: 0,
-  rotate: 30,
-  hideOverlap: false
-}
-
-const chartColorPalette = ['#1d4ed8', '#7c3aed', '#0284c7', '#ea580c', '#16a34a', '#dc2626']
-
 const sourceType = computed(() => route.meta?.sourceType || 'metric')
 const entityId = computed(() => Number(route.params.id))
 const isSqlMetric = computed(() => metricDetail.value?.type === 'SQL_METRICS')
@@ -422,7 +385,7 @@ const availableDimensionOptions = computed(() => fieldOptions.value.filter((item
 const columnDimensionOptions = computed(() => availableDimensionOptions.value.filter((item) => item.fieldId !== analysisDraft.rowDimensionFieldId))
 const dateFieldOptions = computed(() => fieldOptions.value.filter((item) => item.dataType === 'DATETIME' || item.dataType === 'NUMBER'))
 const sortFieldOptions = computed(() => [
-  { label: `指标值 (${metricValueDisplayName.value})`, value: null },
+  { label: `指标值 (${metricValueDisplayName.value})`, value: -1 },
   ...availableDimensionOptions.value.map((item) => ({
     label: item.nameZh,
     value: item.fieldId
@@ -433,7 +396,6 @@ const schemaDisplayName = computed(() => schemaDetail.value?.nameZh || schemaDet
 const rowFieldName = computed(() => fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)?.name || '')
 const rowFieldLabel = computed(() => fieldLookupMap.value.get(analysisDraft.rowDimensionFieldId)?.nameZh || '')
 const columnFieldName = computed(() => fieldLookupMap.value.get(analysisDraft.columnDimensionFieldId)?.name || '')
-const columnFieldLabel = computed(() => fieldLookupMap.value.get(analysisDraft.columnDimensionFieldId)?.nameZh || '')
 const metricValueDisplayName = computed(() => {
   if (metricDetail.value?.type === 'SQL_METRICS') {
     return metricDetail.value?.sqlConf?.conf?.metric || 'metric_value'
@@ -465,173 +427,54 @@ const metricValueFieldName = computed(() => {
   return 'metric_value'
 })
 
-const pivotData = computed(() => {
-  const rows = resultBundle.value?.rows || []
-  return buildPivotData(rows, rowFieldName.value, columnFieldName.value)
-})
-
-const pivotColumns = computed(() => {
-  if (!rowFieldName.value) {
-    return [{ prop: metricValueFieldName.value, label: metricDetail.value?.nameZh || metricDetail.value.name || '指标值' }]
-  }
-
-  return pivotData.value.columns.map((item) => ({
-    ...item,
-    label: item.prop === rowFieldName.value
-      ? rowFieldLabel.value || item.label
-      : item.prop === metricValueFieldName.value
-        ? metricDetail.value?.nameZh || metricDetail.value?.name || '指标值'
-        : item.label
-  }))
-})
-
-const buildSeriesName = (value) => {
-  if (value == null || value === '') {
-    return columnFieldLabel.value ? `${columnFieldLabel.value}: 未命名` : '未命名'
-  }
-  return columnFieldLabel.value ? `${columnFieldLabel.value}: ${value}` : String(value)
-}
-
-const buildSingleSeriesChart = (rows, type, metricField) => ({
-  tooltip: { trigger: 'axis' },
-  grid: { left: 24, right: 24, top: 32, bottom: 24, containLabel: true },
-  xAxis: {
-    type: 'category',
-    data: rows.map((item) => item[rowFieldName.value]),
-    axisLabel: axisLabelConfig
-  },
-  yAxis: {
-    type: 'value'
-  },
-  series: [
-    {
-      name: metricDetail.value?.nameZh || '指标值',
-      type,
-      smooth: type === 'line',
-      symbolSize: type === 'line' ? 8 : undefined,
-      data: rows.map((item) => item[metricField]),
-      lineStyle: type === 'line'
-        ? {
-            width: 3,
-            color: chartColorPalette[0]
-          }
-        : undefined,
-      itemStyle: type !== 'line'
-        ? {
-            color: chartColorPalette[0]
-          }
-        : undefined
-    }
-  ]
-})
-
-const buildMultiSeriesChart = (rows, type, metricField) => {
-  const categories = [...new Set(rows.map((item) => item[rowFieldName.value]))]
-  const seriesNames = [...new Set(rows.map((item) => item[columnFieldName.value]))]
-
+const panelAnalysisState = computed(() => {
+  const isChart = ['line', 'bar', 'pie'].includes(analysisDraft.renderType)
   return {
-    tooltip: { trigger: 'axis' },
-    legend: {
-      top: 0,
-      textStyle: {
-        color: '#475569'
-      }
-    },
-    grid: { left: 24, right: 24, top: 56, bottom: 24, containLabel: true },
-    xAxis: {
-      type: 'category',
-      data: categories,
-      axisLabel: axisLabelConfig
-    },
-    yAxis: {
-      type: 'value'
-    },
-    series: seriesNames.map((seriesName, index) => ({
-      name: buildSeriesName(seriesName),
-      type,
-      smooth: type === 'line',
-      symbolSize: type === 'line' ? 8 : undefined,
-      data: categories.map((category) => {
-        const matchedRow = rows.find((item) => item[rowFieldName.value] === category && item[columnFieldName.value] === seriesName)
-        return matchedRow ? matchedRow[metricField] : null
-      }),
-      lineStyle: type === 'line'
-        ? {
-            width: 3,
-            color: chartColorPalette[index % chartColorPalette.length]
-          }
-        : undefined,
-      itemStyle: type !== 'line'
-        ? {
-            color: chartColorPalette[index % chartColorPalette.length]
-          }
-        : undefined
-    }))
+    displayType: isChart ? 'chart' : 'table',
+    chartType: isChart ? analysisDraft.renderType : 'line',
+    sourceConfig: JSON.stringify({
+      renderType: analysisDraft.renderType,
+      chartType: analysisDraft.renderType,
+      rowDimensionFieldIds: [],
+      columnDimensionFieldIds: []
+    }),
+    drillPath: []
   }
-}
+})
 
-const buildPieChart = (rows, metricField) => {
-  const data = columnFieldName.value
-    ? rows.map((item) => ({
-        name: `${item[rowFieldName.value]} / ${buildSeriesName(item[columnFieldName.value])}`,
-        value: item[metricField]
-      }))
-    : rows.map((item) => ({
-        name: item[rowFieldName.value],
-        value: item[metricField]
-      }))
-
-  return {
-    tooltip: {
-      trigger: 'item'
-    },
-    legend: {
-      top: 0,
-      textStyle: {
-        color: '#475569'
-      }
-    },
-    series: [
-      {
-        name: metricDetail.value?.nameZh || '指标值',
-        type: 'pie',
-        radius: ['36%', '68%'],
-        center: ['50%', '58%'],
-        data,
-        label: {
-          color: '#475569'
-        }
-      }
-    ]
-  }
-}
-
-const chartOption = computed(() => {
-  const rows = resultBundle.value?.rows || []
-  if (!rows.length || !rowFieldName.value) {
+const panelResultBundle = computed(() => {
+  if (!resultBundle.value || !resultBundle.value.rows || !resultBundle.value.rows.length) {
     return null
   }
 
-  const metricField = metricValueFieldName.value
-
-  if (analysisDraft.renderType === 'pie') {
-    return buildPieChart(rows, metricField)
+  if (analysisDraft.renderType === 'pivot') {
+    const pivot = buildPivotData(
+      resultBundle.value.rows,
+      rowFieldName.value,
+      columnFieldName.value,
+      metricValueFieldName.value
+    )
+    return {
+      source: 'backend',
+      result: {
+        columns: pivot.columns.map((col) => ({
+          field: col.prop,
+          label: col.prop === rowFieldName.value
+            ? (rowFieldLabel.value || col.label)
+            : col.prop === metricValueFieldName.value
+              ? (metricDetail.value?.nameZh || col.label)
+              : col.label
+        })),
+        rows: pivot.rows,
+        rowCount: pivot.rows.length
+      }
+    }
   }
 
-  const chartType = analysisDraft.renderType === 'bar' ? 'bar' : 'line'
-  if (!columnFieldName.value) {
-    return buildSingleSeriesChart(rows, chartType, metricField)
+  return {
+    source: 'backend',
+    result: resultBundle.value
   }
-  return buildMultiSeriesChart(rows, chartType, metricField)
-})
-
-const chartEmptyDescription = computed(() => {
-  const labelMap = {
-    line: '折线图至少需要一个行维度。',
-    bar: '柱状图至少需要一个行维度。',
-    pie: '饼状图至少需要一个行维度。'
-  }
-  return labelMap[analysisDraft.renderType] || '当前图表缺少维度配置。'
 })
 
 watch(
@@ -704,6 +547,8 @@ const applyDraftFromMetric = () => {
         ...metricDetail.value.dateCondition
       }
     : createEmptyDateCondition()
+  analysisDraft.sorts = []
+  analysisDraft.limit = null
 }
 
 const applyDraftFromCard = () => {
@@ -721,6 +566,8 @@ const applyDraftFromCard = () => {
         ...metricCardDetail.value.dateCondition
       }
     : createEmptyDateCondition()
+  analysisDraft.sorts = Array.isArray(sourceConfig.sorts) ? sourceConfig.sorts.filter(s => s.fieldId !== undefined && s.fieldId !== null) : []
+  analysisDraft.limit = sourceConfig.limit > 0 ? sourceConfig.limit : null
 }
 
 const resetAnalysisDraft = () => {
@@ -823,12 +670,15 @@ const buildMetricCardPayload = (formValue = {}) => {
       renderType: analysisDraft.renderType,
       chartType: analysisDraft.renderType === 'pivot' ? 'line' : analysisDraft.renderType,
       rowDimensionFieldIds: analysisDraft.rowDimensionFieldId ? [analysisDraft.rowDimensionFieldId] : [],
-      columnDimensionFieldIds: analysisDraft.columnDimensionFieldId ? [analysisDraft.columnDimensionFieldId] : []
+      columnDimensionFieldIds: analysisDraft.columnDimensionFieldId ? [analysisDraft.columnDimensionFieldId] : [],
+      sorts: analysisDraft.sorts.filter(s => s.fieldId !== undefined && s.fieldId !== null),
+      limit: analysisDraft.limit > 0 ? analysisDraft.limit : undefined
     }),
-    dimensionConf: buildDimensionConf(selectedFields),
+    // SQL 指标的维度信息已记录在 sourceConfig 中，dimensionConf 仅用于普通指标。
+    dimensionConf: isSqlMetric.value ? null : buildDimensionConf(selectedFields),
     filterConfig: buildRuntimeFilterConfig(),
     dateCondition: normalizeDateCondition(analysisDraft.dateCondition),
-    hasDateCondition: Boolean(analysisDraft.dateCondition?.fieldId)
+    hasDateCondition: Boolean(analysisDraft.dateCondition?.fieldId),
   }
 }
 
@@ -888,17 +738,7 @@ const runQuery = async () => {
   }
 }
 
-const formatCellValue = (value, columnProp) => {
-  /* 数值型时间字段采用 YYYY-MM-DD HH:00 格式展示。 */
-  const dateFieldMeta = fieldLookupMap.value.get(analysisDraft.dateCondition.fieldId)
-  const isDateDimension = dateFieldMeta
-    && dateFieldMeta.dataType === 'NUMBER'
-    && (dateFieldMeta.name === columnProp || dateFieldMeta.fieldId === analysisDraft.dateCondition.fieldId)
-  if (isDateDimension) {
-    return formatDtValue(value)
-  }
-  return formatMetricValue(value)
-}
+
 
 const openSaveCardDialog = () => {
   saveCardDialog.initialValue = {

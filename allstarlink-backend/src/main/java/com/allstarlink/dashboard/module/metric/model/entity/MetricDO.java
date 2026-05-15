@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 /**
  * 指标定义实体。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 @TableName("metric")

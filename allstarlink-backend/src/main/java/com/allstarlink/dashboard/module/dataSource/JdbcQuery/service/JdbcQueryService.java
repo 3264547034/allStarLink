@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 统一 JDBC 查询服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface JdbcQueryService {
 

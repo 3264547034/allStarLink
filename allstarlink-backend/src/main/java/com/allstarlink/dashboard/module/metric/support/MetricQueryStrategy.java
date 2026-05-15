@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.model.entity.MetricDO;
 /**
  * 指标查询策略。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetricQueryStrategy {
 

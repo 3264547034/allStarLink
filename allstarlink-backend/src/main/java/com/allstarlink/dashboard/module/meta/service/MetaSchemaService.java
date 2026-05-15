@@ -8,7 +8,7 @@ import com.allstarlink.dashboard.module.meta.model.response.MetaSchemaResponse;
 /**
  * 元数据源服务。
  *
- * @author Codex
+ * @author Melody
  */
 public interface MetaSchemaService {
 

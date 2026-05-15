@@ -7,7 +7,7 @@ import javax.validation.constraints.NotBlank;
 /**
  * 指标看板保存请求。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class DashboardSaveRequest {

@@ -4,11 +4,11 @@ server:
     context-path: /api
 
 spring:
+  config:
+    import: optional:file:./config/application-secret.yml
+
   datasource:
-    url: jdbc:mysql://120.55.68.52:3306/allStarLink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&autoReconnect=true&tcpKeepAlive=true
     driver-class-name: com.mysql.cj.jdbc.Driver
-    username: root
-    password: 0595
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
@@ -19,41 +19,34 @@ spring:
       keepalive-time: 120000
 
   redis:
-    host: 8.136.185.180
     port: 6379
-    password: 0595
     database: 0
-    timeout: 15000ms # 连接超时
+    timeout: 15000ms
     lettuce:
       pool:
         max-active: 20
         max-idle: 10
         min-idle: 2
         max-wait: -1ms
-      # 增加这一行，解决公网连接重置问题
       shutdown-timeout: 100ms
 
   neo4j:
-    uri: bolt://8.136.185.180:7687
     connection-timeout: 60s
     max-transaction-retry-time: 15s
-    authentication:
-      username: neo4j
-      password: 0595
     pool:
       max-connection-pool-size: 20
       connection-acquisition-timeout: 30s
       max-connection-lifetime: 10m
       idle-time-before-connection-test: 2m
+
   sql:
     init:
       mode: never
 
   autoconfigure:
-    exclude=:
+    exclude:
       - org.springframework.boot.autoconfigure.data.neo4j.Neo4jDataAutoConfiguration
       - org.springframework.boot.autoconfigure.data.neo4j.Neo4jReactiveDataAutoConfiguration
-
 
 mybatis:
   mapper-locations: classpath*:mapper/**/*.xml
@@ -83,12 +76,9 @@ framework:
       prefix: "allstarlink:"
 
 map-tile:
-  dev-base-dir: D:/Tools/developer/code/allstarLink_trae/temp/map-tiles
   prod-base-dir: /opt/allstarlink/tiles
   prod-root-dir: /opt/allstarlink/tiles
   tile-builder-executable: tile-builder
-  trigger-service-upload-url: http://8.136.185.180:8090/upload-geojson
-  trigger-service-url: http://8.136.185.180:8090/build-batch
   layer-name: allstarlink_points
   min-zoom: 0
   max-zoom: 14
@@ -97,7 +87,6 @@ map-tile:
 map:
   history:
     allstarlink:
-      tile-url-pattern: http://8.136.185.180:8088/data/allstarlink_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: allstarlink_points
       min-zoom: 0
       max-zoom: 14
@@ -105,7 +94,6 @@ map:
       default-center-lat: 33.733476
       default-zoom: 5
     aredn:
-      tile-url-pattern: http://8.136.185.180:8088/data/aredn_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: aredn_points
       min-zoom: 0
       max-zoom: 14
@@ -113,7 +101,6 @@ map:
       default-center-lat: 39.8283
       default-zoom: 4
     brandmeister:
-      tile-url-pattern: http://8.136.185.180:8088/data/brandmeister_{batchNo}/{z}/{x}/{y}.pbf
       layer-name: brandmeister_points
       min-zoom: 0
       max-zoom: 14

@@ -5,7 +5,7 @@ import lombok.Data;
 /**
  * 自定义 SQL 指标配置。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class MetricSqlConfDto {

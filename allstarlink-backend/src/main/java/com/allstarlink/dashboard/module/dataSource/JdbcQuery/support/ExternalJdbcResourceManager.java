@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 外部 JDBC 资源管理器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class ExternalJdbcResourceManager {

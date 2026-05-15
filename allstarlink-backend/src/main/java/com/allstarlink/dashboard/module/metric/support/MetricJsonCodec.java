@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * 指标模块 JSON 编解码工具。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class MetricJsonCodec {

@@ -47,8 +47,8 @@ class NodeApi {
     return apiClient.get('/v1/stats/overview')
   }
 
-  async getDataSourceOverview() {
-    return apiClient.get('/v1/datasources/overview')
+  async getNodeDataSourceOverview() {
+    return apiClient.get('/v1/nodes/datasource-overview')
   }
 
   async getNodePageBySource(source, params) {
@@ -124,14 +124,14 @@ class NodeApi {
    * @returns {Promise} 节点详细信息
    */
   async getNodeInfo(source, nodeId) {
-    return apiClient.get(`/v1/nodes/${encodeURIComponent(source)}/${encodeURIComponent(nodeId)}/info`)
+    return apiClient.get(`/v1/nodes/info/${encodeURIComponent(source)}/${encodeURIComponent(nodeId)}`)
   }
 }
 
 export const nodeApi = new NodeApi()
 
 export const getStatsOverview = () => nodeApi.getStatsOverview()
-export const getDataSourceOverview = () => nodeApi.getDataSourceOverview()
+export const getNodeDataSourceOverview = () => nodeApi.getNodeDataSourceOverview()
 export const getNodePageBySource = (source, params) => nodeApi.getNodePageBySource(source, params)
 export const getNodeDetailBySource = (source, identity) => nodeApi.getNodeDetailBySource(source, identity)
 export const getHistoryBatches = (source, date) => nodeApi.getHistoryBatches(source, date)

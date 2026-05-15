@@ -1,0 +1,26 @@
+# Docker Compose 忽略文件
+
+# 环境变量配置
+.env
+
+# 数据目录
+data/
+tiles/
+topology/
+
+# 日志文件
+*.log
+
+# 临时文件
+*.tmp
+*.swp
+*~
+
+# IDE 配置
+.vscode/
+.idea/
+*.iml
+
+# 操作系统文件
+.DS_Store
+Thumbs.db

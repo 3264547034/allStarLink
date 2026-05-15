@@ -7,7 +7,7 @@ import com.allstarlink.dashboard.module.metric.model.entity.MetricDO;
 /**
  * 指标查询策略抽象基类。
  *
- * @author Codex
+ * @author Melody
  */
 public abstract class AbstractMetricQueryStrategy implements MetricQueryStrategy {
 

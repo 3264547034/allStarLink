@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  * JDBC 查询执行器工厂。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class JdbcQueryExecutorFactory {

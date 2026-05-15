@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 /**
  * AllStarLink 节点数据对象。
  *
- * @author Codex
+ * @author Melody
  */
 @Data
 public class AllStarLinkNodeDO {

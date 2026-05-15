@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.allstarlink.dashboard.module.maptile.dao.mapper.Neo4jTopologyTaskMapper">
+
+    <select id="selectSuccessBatchNos" resultType="java.lang.String">
+        SELECT DISTINCT batch_no
+        FROM neo4j_topology_task
+        WHERE source = #{source}
+          AND name = #{name}
+          AND status = 'SUCCESS'
+          AND batch_no BETWEEN #{startBatchNo} AND #{endBatchNo}
+        ORDER BY batch_no DESC
+    </select>
+
+</mapper>

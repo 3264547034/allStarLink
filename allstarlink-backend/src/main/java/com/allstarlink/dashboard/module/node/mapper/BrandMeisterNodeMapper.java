@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * BrandMeister 节点 MyBatis Mapper。
  *
- * @author Codex
+ * @author Melody
  */
 @Mapper
 public interface BrandMeisterNodeMapper {
@@ -53,6 +53,22 @@ public interface BrandMeisterNodeMapper {
             "</script>"
     })
     long countByRequest(@Param("request") BrandMeisterNodePageRequest request);
+
+    /**
+     * 统计 BrandMeister 设备总数。
+     *
+     * @return 设备总数
+     */
+    @Select("select count(1) from dim_bm_device")
+    long countTotal();
+
+    /**
+     * 统计 BrandMeister 在线设备数。
+     *
+     * @return 在线设备数
+     */
+    @Select("select count(1) from dim_bm_device where ifnull(online, 0) = 1")
+    long countOnline();
 
     @Select({
             "<script>",
@@ -176,7 +192,6 @@ public interface BrandMeisterNodeMapper {
             " priorityDescription,",
             " description,",
             " cast(extra as char) as extra,",
-            " from_unixtime(last_seen) as lastSeen,",
             " callsign as name,",
             " create_time as createTime,",
             " update_time as updateTime",
@@ -195,9 +210,8 @@ public interface BrandMeisterNodeMapper {
     @Select({
             "select",
             " id,",
-            " talkgroup_id as talkgroupId,",
+            " tg_id as talkgroupId,",
             " name,",
-            " description,",
             " create_time as createTime,",
             " update_time as updateTime",
             "from dim_bm_talkgroup",

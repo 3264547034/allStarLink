@@ -22,7 +22,7 @@ import java.util.Map;
 /**
  * MySQL 查询执行器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class MysqlJdbcQueryExecutor extends AbstractJdbcQueryExecutor {

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 /**
  * 元字段类型到指标配置数据类型的转换器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class MetaFieldDataTypeResolver {

@@ -28,7 +28,7 @@ import java.util.Map;
 /**
  * 指标定义校验器。
  *
- * @author Codex
+ * @author Melody
  */
 @Component
 public class MetricDefinitionValidator {
