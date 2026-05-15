@@ -128,6 +128,7 @@ jobs:
               --name "${CONTAINER_NAME}" \
               --restart unless-stopped \
               -p 8080:80 \
+              --add-host host.docker.internal:host-gateway \
               --env-file "${DEPLOY_ENV_FILE}" \
               "${IMAGE}:${IMAGE_TAG}"
 
