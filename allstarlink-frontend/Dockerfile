@@ -23,10 +23,7 @@ WORKDIR /app
 # 从构建阶段拷贝静态资源
 COPY --from=builder /build/dist /usr/share/nginx/html
 
-# Nginx 配置模板（容器启动时通过 envsubst 替换环境变量）
-COPY nginx.conf /etc/nginx/conf.d/default.conf.template
+# Nginx 配置模板（放入模板目录，容器启动时由 nginx entrypoint 自动 envsubst）
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 
 EXPOSE 80
-
-# 启动时替换模板中的环境变量后启动 Nginx
-CMD sh -c "envsubst '$$API_PROXY_URL' < /etc/nginx/conf.d/default.conf.template > /etc/nginx/conf.d/default.conf && nginx -g 'daemon off;'"
