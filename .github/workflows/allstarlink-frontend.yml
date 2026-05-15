@@ -119,6 +119,8 @@ jobs:
             docker pull "${IMAGE}:${IMAGE_TAG}"
             docker tag "${IMAGE}:${IMAGE_TAG}" "${IMAGE}:current"
 
+            docker network create allstarlink 2>/dev/null || true
+
             if docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}$"; then
               docker stop "${CONTAINER_NAME}" || true
               docker rm "${CONTAINER_NAME}" || true
@@ -127,7 +129,8 @@ jobs:
             docker run -d \
               --name "${CONTAINER_NAME}" \
               --restart unless-stopped \
-              -p 8080:80 \
+              -p 5173:80 \
+              --network allstarlink \
               --env-file "${DEPLOY_ENV_FILE}" \
               "${IMAGE}:${IMAGE_TAG}"
 
